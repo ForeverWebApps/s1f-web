@@ -9,6 +9,12 @@ var ROOT_FILES = ['Data.rsdk', 'Data.rsdk.xmf', 'Data3.rsdk', 'Data4.rsdk', 'set
 // Folders copied out of a .zip (everything else, e.g. .exe/.apk/.AppImage, is skipped to save space)
 var ZIP_FOLDERS = ['data', 'scripts', 'mods', 'videos'];
 
+// Limits for untrusted .zip files (Sonic 1 Forever unpacked is ~55MB in ~900 files)
+var ZIP_MAX_ENTRIES   = 50000;
+var ZIP_MAX_FILE      = 512 * 1024 * 1024;  // per file, uncompressed
+var ZIP_MAX_TOTAL     = 1024 * 1024 * 1024; // whole import, uncompressed
+var ZIP_MAX_PATH_DEPTH = 16;
+
 var $ = function (id) { return document.getElementById(id); };
 var canvas = $('canvas');
 var engineStarted = false;
@@ -126,6 +132,7 @@ function readZipEntries(buf) {
   }
   if (eocd < 0) throw new Error('Not a valid .zip file.');
   var count = view.getUint16(eocd + 10, true);
+  if (count > ZIP_MAX_ENTRIES) throw new Error('The .zip has too many files.');
   var offset = view.getUint32(eocd + 16, true);
   if (offset === 0xffffffff) throw new Error('ZIP64 archives are not supported. Make a zip under 4GB.');
   var decoder = new TextDecoder();
@@ -151,11 +158,48 @@ function readZipEntryData(buf, entry) {
   var lo = entry.localOffset;
   var dataStart = lo + 30 + view.getUint16(lo + 26, true) + view.getUint16(lo + 28, true);
   var raw = new Uint8Array(buf, dataStart, entry.compSize);
-  if (entry.method === 0) return Promise.resolve(raw);
+  if (entry.method === 0) {
+    if (entry.compSize !== entry.size) return Promise.reject(new Error('Corrupt .zip entry: ' + entry.name));
+    return Promise.resolve(raw);
+  }
   if (entry.method !== 8) return Promise.reject(new Error('Unsupported compression in ' + entry.name));
   if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('This browser cannot unzip files (needs iOS 16.4 or newer).'));
-  var stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Response(stream).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  // Decompress in chunks and stop as soon as the output exceeds the size the zip declared,
+  // so a crafted file can't expand without limit (a "zip bomb")
+  var reader = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  var out = new Uint8Array(entry.size);
+  var written = 0;
+  function pump() {
+    return reader.read().then(function (r) {
+      if (r.done) {
+        if (written !== entry.size) throw new Error('Corrupt .zip entry: ' + entry.name);
+        return out;
+      }
+      if (written + r.value.length > entry.size) {
+        reader.cancel();
+        throw new Error('Corrupt .zip entry (larger than declared): ' + entry.name);
+      }
+      out.set(r.value, written);
+      written += r.value.length;
+      return pump();
+    });
+  }
+  return pump();
+}
+
+// Turns a path from inside a zip into a safe path relative to GAME_DIR, or null to skip it.
+// Rejects "..", ".", empty segments (absolute or doubled slashes), drive letters and control
+// characters, so nothing can be written outside the game folder ("zip slip").
+function safeRelativePath(rel) {
+  if (!rel || rel.length > 1024) return null;
+  var parts = rel.split('/');
+  if (parts.length > ZIP_MAX_PATH_DEPTH) return null;
+  for (var i = 0; i < parts.length; i++) {
+    var seg = parts[i];
+    if (seg === '' || seg === '.' || seg === '..' || seg.length > 255) return null;
+    if (/[\x00-\x1f:]/.test(seg)) return null;
+  }
+  return parts.join('/');
 }
 
 function importZip(buf) {
@@ -171,21 +215,30 @@ function importZip(buf) {
   });
   if (prefix === null) throw new Error('No game data found in the .zip (expected a Data folder or Data.rsdk).');
 
+  var unsafe = 0;
   var wanted = entries.filter(function (e) {
     if (e.name.indexOf(prefix) !== 0) return false;
-    var rel = e.name.slice(prefix.length);
+    var rel = safeRelativePath(e.name.slice(prefix.length));
+    if (rel === null) { unsafe++; return false; }
+    e.rel = rel.indexOf('/') >= 0 ? rel : canonicalName(rel);
     var first = rel.split('/')[0].toLowerCase();
-    return rel.indexOf('/') >= 0 ? ZIP_FOLDERS.indexOf(first) >= 0 : canonicalName(rel) !== null;
+    return rel.indexOf('/') >= 0 ? ZIP_FOLDERS.indexOf(first) >= 0 : e.rel !== null;
   });
+  if (unsafe) console.warn('Skipped ' + unsafe + ' .zip entries with unsafe paths');
+
+  var total = 0;
+  wanted.forEach(function (e) {
+    if (e.size > ZIP_MAX_FILE) throw new Error('A file in the .zip is too large: ' + e.name);
+    total += e.size;
+  });
+  if (total > ZIP_MAX_TOTAL) throw new Error('The .zip is too large to import (over 1GB unpacked).');
 
   var done = 0;
   var chain = Promise.resolve();
   wanted.forEach(function (e) {
     chain = chain.then(function () {
       return readZipEntryData(buf, e).then(function (data) {
-        var rel = e.name.slice(prefix.length);
-        if (rel.indexOf('/') < 0) rel = canonicalName(rel);
-        var path = GAME_DIR + '/' + rel;
+        var path = GAME_DIR + '/' + e.rel;
         mkdirs(path.slice(0, path.lastIndexOf('/')));
         FS.writeFile(path, data);
         if (++done % 25 === 0 || done === wanted.length) setStatus('Unpacking… ' + done + ' / ' + wanted.length);
@@ -257,6 +310,7 @@ function startEngine() {
 function devImport() {
   var url = new URLSearchParams(location.search).get('devdata');
   if (!url || !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return Promise.resolve();
+  if (new URL(url, location.href).origin !== location.origin) return Promise.reject(new Error('devdata must be on this server'));
   setStatus('Dev: importing ' + url + '…');
   return fetch(url).then(function (r) {
     if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + url);

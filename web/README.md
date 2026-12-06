@@ -42,3 +42,13 @@ the Makefile doesn't track flag changes.
 - Videos (`.ogv`) are skipped. theoraplay needs threads, which need cross-origin-isolation headers.
 - 2P VS networking is compiled out, because browsers have no raw sockets.
 - There's no in-app mod manager yet. Only the files listed on the setup screen can be imported.
+
+## Security notes
+
+- Imported `.zip` files are untrusted. `launcher.js` rejects entry paths that could escape the game
+  folder (`..`, `.`, empty segments, drive letters, control characters). It caps entry count and file
+  sizes, and stops decompressing any entry that grows past its declared size (zip bombs).
+- `?devdata=` only works on localhost and only for files on the same server.
+- All GitHub Pages project sites under one account share an origin (`<user>.github.io`), so they can
+  read each other's browser storage. That's acceptable here because the stored data is the player's own
+  game files and saves, but a custom domain would isolate it.
