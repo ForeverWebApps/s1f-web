@@ -439,7 +439,48 @@ void ProcessAudioPlayback(void *userdata, Uint8 *stream, int len)
             if (sfx->sfxID < 0)
                 continue;
 
-            if (sfx->samplePtr) {
+            if (sfx->samplePtr && sfx->speed && sfx->speed != 0x10000) {
+                // Pitched playback: step through stereo frames at sfx->speed, interpolating between frames
+                Sint16 buffer[MIX_BUFFER_SAMPLES];
+                size_t samples_done = 0;
+                bool stopped        = false;
+
+                while (samples_done + 1 < samples_to_do) {
+                    if (sfx->sampleLength < 2) {
+                        if (sfx->loopSFX) {
+                            sfx->samplePtr    = sfxList[sfx->sfxID].buffer;
+                            sfx->sampleLength = sfxList[sfx->sfxID].length;
+                        }
+                        else {
+                            stopped = true;
+                            break;
+                        }
+                    }
+
+                    Sint16 *cur  = sfx->samplePtr;
+                    Sint16 *next = sfx->sampleLength >= 4 ? cur + 2 : cur;
+                    long long t  = (long long)(sfx->speedPos & 0xFFFF);
+                    buffer[samples_done++] = (Sint16)(cur[0] + (((long long)(next[0] - cur[0]) * t) >> 16));
+                    buffer[samples_done++] = (Sint16)(cur[1] + (((long long)(next[1] - cur[1]) * t) >> 16));
+
+                    sfx->speedPos += sfx->speed;
+                    size_t advance = (size_t)(sfx->speedPos >> 16) * 2;
+                    sfx->speedPos &= 0xFFFF;
+                    if (advance > sfx->sampleLength)
+                        advance = sfx->sampleLength;
+                    sfx->samplePtr += advance;
+                    sfx->sampleLength -= advance;
+                }
+
+#if RETRO_USING_SDL1 || RETRO_USING_SDL2
+                ProcessAudioMixing(mix_buffer, buffer, (int)samples_done, sfxVolume, sfx->pan);
+#endif
+                if (stopped) {
+                    MEM_ZEROP(sfx);
+                    sfx->sfxID = -1;
+                }
+            }
+            else if (sfx->samplePtr) {
                 Sint16 buffer[MIX_BUFFER_SAMPLES];
 
                 size_t samples_done = 0;
@@ -889,6 +930,22 @@ void PlaySfx(int sfx, bool loop)
     sfxInfo->sampleLength = sfxList[sfx].length;
     sfxInfo->loopSFX      = loop;
     sfxInfo->pan          = 0;
+    sfxInfo->speed        = 0x10000;
+    sfxInfo->speedPos     = 0;
+    UnlockAudioDevice();
+}
+void SetSfxPitch(int sfx, int pitchPercent)
+{
+    if (pitchPercent < 25)
+        pitchPercent = 25;
+    if (pitchPercent > 400)
+        pitchPercent = 400;
+
+    LockAudioDevice();
+    for (int i = 0; i < CHANNEL_COUNT; ++i) {
+        if (sfxChannels[i].sfxID == sfx)
+            sfxChannels[i].speed = (uint)(pitchPercent * 0x10000 / 100);
+    }
     UnlockAudioDevice();
 }
 void SetSfxAttributes(int sfx, int loopCount, sbyte pan)

@@ -201,8 +201,8 @@ bool ProcessForeverFunction(int opcode, int *operands)
         case FUNC_SETCONTROLLERLEDCOLOUR:
         case FUNC_INTTOSTR: return true;
 
-        // TODO: pitch-shift the channel playing this sfx (used for the spindash charge sound)
-        case FUNC_SETSFXPITCH: return true;
+        // Spindash charge: 100 = normal pitch, 200 = one octave up
+        case FUNC_SETSFXPITCH: SetSfxPitch(operands[0], operands[1]); return true;
 
         case FUNC_SETCLASSICFADEOUT: SetFade(2, operands[0], operands[1], operands[2], operands[3]); return true;
         case FUNC_SETCLASSICFADEIN: SetFade(3, operands[0], operands[1], operands[2], operands[3]); return true;

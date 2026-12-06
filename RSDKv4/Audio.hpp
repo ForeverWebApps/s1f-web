@@ -60,6 +60,8 @@ struct ChannelInfo {
     int sfxID;
     byte loopSFX;
     sbyte pan;
+    uint speed;    // playback rate, 16.16 fixed point (0x10000 = normal; 0 is treated as normal)
+    uint speedPos; // fractional frame position while pitched
 };
 
 struct StreamFile {
@@ -179,6 +181,8 @@ inline void StopSfx(int sfx)
     }
 }
 void SetSfxAttributes(int sfx, int loopCount, sbyte pan);
+// Forever 1.5: pitch as a percentage (100 = normal, 200 = one octave up) for channels playing sfx
+void SetSfxPitch(int sfx, int pitchPercent);
 
 void SetSfxName(const char *sfxName, int sfxID);
 

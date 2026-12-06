@@ -43,7 +43,6 @@ Known gaps:
 - Videos are skipped.
 - 2P VS networking is unavailable.
 - Discord status does nothing.
-- The spindash charge sound doesn't rise in pitch.
 - Only one input player is supported.
 
 ## Building
