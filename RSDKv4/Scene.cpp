@@ -605,6 +605,11 @@ void LoadStageFiles(void)
         ClearScriptData();
         for (int i = SURFACE_COUNT; i > 0; i--) RemoveGraphicsFile((char *)"", i - 1);
 
+        // Mirror mode is set by each stage's setup script; don't let it leak into scenes that
+        // don't set it (e.g. the title screen after leaving a mirrored level)
+        cameraDirection = 0;
+        for (int l = 0; l < 8; ++l) drawLayerDirection[l] = 0;
+
 #if RETRO_USE_MOD_LOADER
         loadGlobalScripts = false;
 #else
