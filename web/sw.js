@@ -7,7 +7,11 @@ var CACHE = PREFIX + '__BUILD_ID__';
 var FILES = __FILES__;
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
+  // cache: 'reload' skips the browser's HTTP cache (GitHub Pages sends max-age=600), so a new version
+  // never stores a stale copy of a file left over from the previous one
+  e.waitUntil(caches.open(CACHE).then(function (c) {
+    return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (e) {
