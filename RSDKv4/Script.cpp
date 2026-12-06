@@ -19,6 +19,14 @@ int foreachStackPos   = 0;
 ScriptEngine scriptEng = ScriptEngine();
 char scriptText[0x4000];
 
+// Script-check tool mode (web/tools/scriptcheck): report unknown opcodes/operands and keep compiling
+bool scriptCheckMode = false;
+static char scriptCheckFile[0x40];
+static void ReportScriptCheck(const char *kind, const char *name, int line)
+{
+    printf("SCRIPTCHECK\t%s\t%d\t%s\t%s\n", scriptCheckFile, line, kind, name);
+}
+
 int scriptDataPos       = 0;
 int scriptDataOffset    = 0;
 int jumpTableDataPos    = 0;
@@ -26,9 +34,9 @@ int jumpTableDataOffset = 0;
 
 #if RETRO_USE_COMPILER
 #if !RETRO_REV00
-#define COMMONALIAS_COUNT (0x75)
+#define COMMONALIAS_COUNT (163) // must equal the number of entries in publicAliases[] below
 #else
-#define COMMONALIAS_COUNT (0x74)
+#define COMMONALIAS_COUNT (162) // REV00 has no STAGE_2P
 #endif
 #define ALIAS_COUNT_TRIM (0xE0)
 #define ALIAS_COUNT      (COMMONALIAS_COUNT + ALIAS_COUNT_TRIM)
@@ -348,6 +356,9 @@ const char variableNames[][0x20] = {
 #if RETRO_USE_HAPTICS
     "engine.hapticsEnabled",
 #endif
+#define FOREVER_VAR_NAME(id, name) name,
+    FOREVER_VARIABLES(FOREVER_VAR_NAME)
+#undef FOREVER_VAR_NAME
 };
 #endif
 
@@ -540,6 +551,9 @@ const FunctionInfo functions[] = {
     FunctionInfo("CopyObject", 3),
 #endif
     FunctionInfo("Print", 3),
+#define FOREVER_FUNC_INFO(id, name, count) FunctionInfo(name, count),
+    FOREVER_FUNCTIONS(FOREVER_FUNC_INFO)
+#undef FOREVER_FUNC_INFO
 };
 
 #if RETRO_USE_COMPILER
@@ -666,7 +680,51 @@ AliasInfo publicAliases[ALIAS_COUNT] = {
     AliasInfo("RETRO_WP7", "6"),
     AliasInfo("RETRO_UWP", "7"),
     AliasInfo("RETRO_LINUX", "8"),
-    AliasInfo("RETRO_SWITCH", "9")
+    AliasInfo("RETRO_SWITCH", "9"),
+    // Forever 1.5 / v4 Origins-era constants (values recovered from the 1.5.2 release where possible)
+    AliasInfo("FX_TINT", "32"),
+    AliasInfo("MENU_3", "2"),
+    AliasInfo("MENU_4", "3"),
+    AliasInfo("MENU_5", "4"),
+    AliasInfo("MENU_6", "5"),
+    AliasInfo("MENU_7", "6"),
+    AliasInfo("MENU_8", "7"),
+    AliasInfo("C_SOLID", "1"),
+    AliasInfo("C_SOLID2", "2"),
+    AliasInfo("STAGE_2P_MODE", "4"),
+    AliasInfo("STAGE_RUNNING_STEP", "5"),
+    AliasInfo("STAGE_PAUSED_STEP", "6"),
+    AliasInfo("STAGE_FROZEN_STEP", "7"),
+    AliasInfo("STAGE_2P_MODE_STEP", "8"),
+    AliasInfo("STANDARD", "0"),
+    AliasInfo("MOBILE", "1"),
+    AliasInfo("CONTROLMODE_P1", "0"),
+    AliasInfo("CONTROLMODE_P2", "1"),
+    AliasInfo("CONTROLMODE_P3", "2"),
+    AliasInfo("CONTROLMODE_P4", "3"),
+    AliasInfo("CAMERASTYLE_EXT_AIR", "5"),
+    AliasInfo("AUDIO_MOD_SPEED", "0"),
+    AliasInfo("PRESENCE_NAME", "0"),
+    AliasInfo("PRESENCE_DETAILS", "1"),
+    AliasInfo("PRESENCE_STATE", "2"),
+    AliasInfo("PRESENCE_LARGEIMAGE", "3"),
+    AliasInfo("PRESENCE_LARGETEXT", "4"),
+    AliasInfo("PRESENCE_SMALLIMAGE", "5"),
+    AliasInfo("PRESENCE_SMALLTEXT", "6"),
+    AliasInfo("PRESENCE_TITLE", "0"),
+    AliasInfo("PRESENCE_LARGE_IMAGE", "3"),
+    AliasInfo("PRESENCE_LARGE_TEXT", "4"),
+    AliasInfo("PRESENCE_SMALL_IMAGE", "5"),
+    AliasInfo("PRESENCE_SMALL_TEXT", "6"),
+    AliasInfo("INPUT_UNKNOWN", "0"),
+    AliasInfo("INPUT_KEYBOARD", "1"),
+    AliasInfo("INPUT_XBOX_360", "2"),
+    AliasInfo("INPUT_XBOX", "3"),
+    AliasInfo("INPUT_PS3", "4"),
+    AliasInfo("INPUT_PS4", "5"),
+    AliasInfo("INPUT_PS5", "6"),
+    AliasInfo("INPUT_SWITCH", "7"),
+    AliasInfo("INPUT_STEAM_DECK", "8")
 };
 AliasInfo privateAliases[ALIAS_COUNT_TRIM];
 int publicAliasCount  = 0;
@@ -705,420 +763,7 @@ enum ScriptParseModes {
 enum ScriptVarTypes { SCRIPTVAR_VAR = 1, SCRIPTVAR_INTCONST = 2, SCRIPTVAR_STRCONST = 3 };
 enum ScriptVarArrTypes { VARARR_NONE = 0, VARARR_ARRAY = 1, VARARR_ENTNOPLUS1 = 2, VARARR_ENTNOMINUS1 = 3 };
 
-enum ScrVar {
-    VAR_TEMP0,
-    VAR_TEMP1,
-    VAR_TEMP2,
-    VAR_TEMP3,
-    VAR_TEMP4,
-    VAR_TEMP5,
-    VAR_TEMP6,
-    VAR_TEMP7,
-    VAR_CHECKRESULT,
-    VAR_ARRAYPOS0,
-    VAR_ARRAYPOS1,
-    VAR_ARRAYPOS2,
-    VAR_ARRAYPOS3,
-    VAR_ARRAYPOS4,
-    VAR_ARRAYPOS5,
-    VAR_ARRAYPOS6,
-    VAR_ARRAYPOS7,
-    VAR_GLOBAL,
-    VAR_LOCAL,
-    VAR_OBJECTENTITYPOS,
-    VAR_OBJECTGROUPID,
-    VAR_OBJECTTYPE,
-    VAR_OBJECTPROPERTYVALUE,
-    VAR_OBJECTXPOS,
-    VAR_OBJECTYPOS,
-    VAR_OBJECTIXPOS,
-    VAR_OBJECTIYPOS,
-    VAR_OBJECTXVEL,
-    VAR_OBJECTYVEL,
-    VAR_OBJECTSPEED,
-    VAR_OBJECTSTATE,
-    VAR_OBJECTROTATION,
-    VAR_OBJECTSCALE,
-    VAR_OBJECTPRIORITY,
-    VAR_OBJECTDRAWORDER,
-    VAR_OBJECTDIRECTION,
-    VAR_OBJECTINKEFFECT,
-    VAR_OBJECTALPHA,
-    VAR_OBJECTFRAME,
-    VAR_OBJECTANIMATION,
-    VAR_OBJECTPREVANIMATION,
-    VAR_OBJECTANIMATIONSPEED,
-    VAR_OBJECTANIMATIONTIMER,
-    VAR_OBJECTANGLE,
-    VAR_OBJECTLOOKPOSX,
-    VAR_OBJECTLOOKPOSY,
-    VAR_OBJECTCOLLISIONMODE,
-    VAR_OBJECTCOLLISIONPLANE,
-    VAR_OBJECTCONTROLMODE,
-    VAR_OBJECTCONTROLLOCK,
-    VAR_OBJECTPUSHING,
-    VAR_OBJECTVISIBLE,
-    VAR_OBJECTTILECOLLISIONS,
-    VAR_OBJECTINTERACTION,
-    VAR_OBJECTGRAVITY,
-    VAR_OBJECTUP,
-    VAR_OBJECTDOWN,
-    VAR_OBJECTLEFT,
-    VAR_OBJECTRIGHT,
-    VAR_OBJECTJUMPPRESS,
-    VAR_OBJECTJUMPHOLD,
-    VAR_OBJECTSCROLLTRACKING,
-    VAR_OBJECTFLOORSENSORL,
-    VAR_OBJECTFLOORSENSORC,
-    VAR_OBJECTFLOORSENSORR,
-#if !RETRO_REV00
-    VAR_OBJECTFLOORSENSORLC,
-    VAR_OBJECTFLOORSENSORRC,
-#endif
-    VAR_OBJECTCOLLISIONLEFT,
-    VAR_OBJECTCOLLISIONTOP,
-    VAR_OBJECTCOLLISIONRIGHT,
-    VAR_OBJECTCOLLISIONBOTTOM,
-    VAR_OBJECTOUTOFBOUNDS,
-    VAR_OBJECTSPRITESHEET,
-    VAR_OBJECTVALUE0,
-    VAR_OBJECTVALUE1,
-    VAR_OBJECTVALUE2,
-    VAR_OBJECTVALUE3,
-    VAR_OBJECTVALUE4,
-    VAR_OBJECTVALUE5,
-    VAR_OBJECTVALUE6,
-    VAR_OBJECTVALUE7,
-    VAR_OBJECTVALUE8,
-    VAR_OBJECTVALUE9,
-    VAR_OBJECTVALUE10,
-    VAR_OBJECTVALUE11,
-    VAR_OBJECTVALUE12,
-    VAR_OBJECTVALUE13,
-    VAR_OBJECTVALUE14,
-    VAR_OBJECTVALUE15,
-    VAR_OBJECTVALUE16,
-    VAR_OBJECTVALUE17,
-    VAR_OBJECTVALUE18,
-    VAR_OBJECTVALUE19,
-    VAR_OBJECTVALUE20,
-    VAR_OBJECTVALUE21,
-    VAR_OBJECTVALUE22,
-    VAR_OBJECTVALUE23,
-    VAR_OBJECTVALUE24,
-    VAR_OBJECTVALUE25,
-    VAR_OBJECTVALUE26,
-    VAR_OBJECTVALUE27,
-    VAR_OBJECTVALUE28,
-    VAR_OBJECTVALUE29,
-    VAR_OBJECTVALUE30,
-    VAR_OBJECTVALUE31,
-    VAR_OBJECTVALUE32,
-    VAR_OBJECTVALUE33,
-    VAR_OBJECTVALUE34,
-    VAR_OBJECTVALUE35,
-    VAR_OBJECTVALUE36,
-    VAR_OBJECTVALUE37,
-    VAR_OBJECTVALUE38,
-    VAR_OBJECTVALUE39,
-    VAR_OBJECTVALUE40,
-    VAR_OBJECTVALUE41,
-    VAR_OBJECTVALUE42,
-    VAR_OBJECTVALUE43,
-    VAR_OBJECTVALUE44,
-    VAR_OBJECTVALUE45,
-    VAR_OBJECTVALUE46,
-    VAR_OBJECTVALUE47,
-    VAR_STAGESTATE,
-    VAR_STAGEACTIVELIST,
-    VAR_STAGELISTPOS,
-    VAR_STAGETIMEENABLED,
-    VAR_STAGEMILLISECONDS,
-    VAR_STAGESECONDS,
-    VAR_STAGEMINUTES,
-    VAR_STAGEACTNUM,
-    VAR_STAGEPAUSEENABLED,
-    VAR_STAGELISTSIZE,
-    VAR_STAGENEWXBOUNDARY1,
-    VAR_STAGENEWXBOUNDARY2,
-    VAR_STAGENEWYBOUNDARY1,
-    VAR_STAGENEWYBOUNDARY2,
-    VAR_STAGECURXBOUNDARY1,
-    VAR_STAGECURXBOUNDARY2,
-    VAR_STAGECURYBOUNDARY1,
-    VAR_STAGECURYBOUNDARY2,
-    VAR_STAGEDEFORMATIONDATA0,
-    VAR_STAGEDEFORMATIONDATA1,
-    VAR_STAGEDEFORMATIONDATA2,
-    VAR_STAGEDEFORMATIONDATA3,
-    VAR_STAGEWATERLEVEL,
-    VAR_STAGEACTIVELAYER,
-    VAR_STAGEMIDPOINT,
-    VAR_STAGEPLAYERLISTPOS,
-    VAR_STAGEDEBUGMODE,
-    VAR_STAGEENTITYPOS,
-    VAR_SCREENCAMERAENABLED,
-    VAR_SCREENCAMERATARGET,
-    VAR_SCREENCAMERASTYLE,
-    VAR_SCREENCAMERAX,
-    VAR_SCREENCAMERAY,
-    VAR_SCREENDRAWLISTSIZE,
-    VAR_SCREENXCENTER,
-    VAR_SCREENYCENTER,
-    VAR_SCREENXSIZE,
-    VAR_SCREENYSIZE,
-    VAR_SCREENXOFFSET,
-    VAR_SCREENYOFFSET,
-    VAR_SCREENSHAKEX,
-    VAR_SCREENSHAKEY,
-    VAR_SCREENADJUSTCAMERAY,
-    VAR_TOUCHSCREENDOWN,
-    VAR_TOUCHSCREENXPOS,
-    VAR_TOUCHSCREENYPOS,
-    VAR_MUSICVOLUME,
-    VAR_MUSICCURRENTTRACK,
-    VAR_MUSICPOSITION,
-    VAR_INPUTDOWNUP,
-    VAR_INPUTDOWNDOWN,
-    VAR_INPUTDOWNLEFT,
-    VAR_INPUTDOWNRIGHT,
-    VAR_INPUTDOWNBUTTONA,
-    VAR_INPUTDOWNBUTTONB,
-    VAR_INPUTDOWNBUTTONC,
-    VAR_INPUTDOWNBUTTONX,
-    VAR_INPUTDOWNBUTTONY,
-    VAR_INPUTDOWNBUTTONZ,
-    VAR_INPUTDOWNBUTTONL,
-    VAR_INPUTDOWNBUTTONR,
-    VAR_INPUTDOWNSTART,
-    VAR_INPUTDOWNSELECT,
-    VAR_INPUTPRESSUP,
-    VAR_INPUTPRESSDOWN,
-    VAR_INPUTPRESSLEFT,
-    VAR_INPUTPRESSRIGHT,
-    VAR_INPUTPRESSBUTTONA,
-    VAR_INPUTPRESSBUTTONB,
-    VAR_INPUTPRESSBUTTONC,
-    VAR_INPUTPRESSBUTTONX,
-    VAR_INPUTPRESSBUTTONY,
-    VAR_INPUTPRESSBUTTONZ,
-    VAR_INPUTPRESSBUTTONL,
-    VAR_INPUTPRESSBUTTONR,
-    VAR_INPUTPRESSSTART,
-    VAR_INPUTPRESSSELECT,
-    VAR_MENU1SELECTION,
-    VAR_MENU2SELECTION,
-    VAR_TILELAYERXSIZE,
-    VAR_TILELAYERYSIZE,
-    VAR_TILELAYERTYPE,
-    VAR_TILELAYERANGLE,
-    VAR_TILELAYERXPOS,
-    VAR_TILELAYERYPOS,
-    VAR_TILELAYERZPOS,
-    VAR_TILELAYERPARALLAXFACTOR,
-    VAR_TILELAYERSCROLLSPEED,
-    VAR_TILELAYERSCROLLPOS,
-    VAR_TILELAYERDEFORMATIONOFFSET,
-    VAR_TILELAYERDEFORMATIONOFFSETW,
-    VAR_HPARALLAXPARALLAXFACTOR,
-    VAR_HPARALLAXSCROLLSPEED,
-    VAR_HPARALLAXSCROLLPOS,
-    VAR_VPARALLAXPARALLAXFACTOR,
-    VAR_VPARALLAXSCROLLSPEED,
-    VAR_VPARALLAXSCROLLPOS,
-    VAR_SCENE3DVERTEXCOUNT,
-    VAR_SCENE3DFACECOUNT,
-    VAR_SCENE3DPROJECTIONX,
-    VAR_SCENE3DPROJECTIONY,
-#if !RETRO_REV00
-    VAR_SCENE3DFOGCOLOR,
-    VAR_SCENE3DFOGSTRENGTH,
-#endif
-    VAR_VERTEXBUFFERX,
-    VAR_VERTEXBUFFERY,
-    VAR_VERTEXBUFFERZ,
-    VAR_VERTEXBUFFERU,
-    VAR_VERTEXBUFFERV,
-    VAR_FACEBUFFERA,
-    VAR_FACEBUFFERB,
-    VAR_FACEBUFFERC,
-    VAR_FACEBUFFERD,
-    VAR_FACEBUFFERFLAG,
-    VAR_FACEBUFFERCOLOR,
-    VAR_SAVERAM,
-    VAR_ENGINESTATE,
-#if RETRO_REV00
-    VAR_ENGINEMESSAGE,
-#endif
-    VAR_ENGINELANGUAGE,
-    VAR_ENGINEONLINEACTIVE,
-    VAR_ENGINESFXVOLUME,
-    VAR_ENGINEBGMVOLUME,
-    VAR_ENGINEPLATFORMID, // v3-style device type aka Windows/Mac/Android/etc
-    VAR_ENGINETRIALMODE,
-    VAR_ENGINEDEVICETYPE,
-#if RETRO_USE_HAPTICS
-    VAR_HAPTICSENABLED,
-#endif
-    VAR_MAX_CNT
-};
-
-enum ScrFunc {
-    FUNC_END,
-    FUNC_EQUAL,
-    FUNC_ADD,
-    FUNC_SUB,
-    FUNC_INC,
-    FUNC_DEC,
-    FUNC_MUL,
-    FUNC_DIV,
-    FUNC_SHR,
-    FUNC_SHL,
-    FUNC_AND,
-    FUNC_OR,
-    FUNC_XOR,
-    FUNC_MOD,
-    FUNC_FLIPSIGN,
-    FUNC_CHECKEQUAL,
-    FUNC_CHECKGREATER,
-    FUNC_CHECKLOWER,
-    FUNC_CHECKNOTEQUAL,
-    FUNC_IFEQUAL,
-    FUNC_IFGREATER,
-    FUNC_IFGREATEROREQUAL,
-    FUNC_IFLOWER,
-    FUNC_IFLOWEROREQUAL,
-    FUNC_IFNOTEQUAL,
-    FUNC_ELSE,
-    FUNC_ENDIF,
-    FUNC_WEQUAL,
-    FUNC_WGREATER,
-    FUNC_WGREATEROREQUAL,
-    FUNC_WLOWER,
-    FUNC_WLOWEROREQUAL,
-    FUNC_WNOTEQUAL,
-    FUNC_LOOP,
-    FUNC_FOREACHACTIVE,
-    FUNC_FOREACHALL,
-    FUNC_NEXT,
-    FUNC_SWITCH,
-    FUNC_BREAK,
-    FUNC_ENDSWITCH,
-    FUNC_RAND,
-    FUNC_SIN,
-    FUNC_COS,
-    FUNC_SIN256,
-    FUNC_COS256,
-    FUNC_ATAN2,
-    FUNC_INTERPOLATE,
-    FUNC_INTERPOLATEXY,
-    FUNC_LOADSPRITESHEET,
-    FUNC_REMOVESPRITESHEET,
-    FUNC_DRAWSPRITE,
-    FUNC_DRAWSPRITEXY,
-    FUNC_DRAWSPRITESCREENXY,
-    FUNC_DRAWTINTRECT,
-    FUNC_DRAWNUMBERS,
-    FUNC_DRAWACTNAME,
-    FUNC_DRAWMENU,
-    FUNC_SPRITEFRAME,
-    FUNC_EDITFRAME,
-    FUNC_LOADPALETTE,
-    FUNC_ROTATEPALETTE,
-    FUNC_SETSCREENFADE,
-    FUNC_SETCLASSICFADE,
-    FUNC_SETACTIVEPALETTE,
-    FUNC_SETPALETTEFADE,
-    FUNC_SETPALETTEENTRY,
-    FUNC_GETPALETTEENTRY,
-    FUNC_COPYPALETTE,
-    FUNC_CLEARSCREEN,
-    FUNC_DRAWSPRITEFX,
-    FUNC_DRAWSPRITESCREENFX,
-    FUNC_LOADANIMATION,
-    FUNC_SETUPMENU,
-    FUNC_ADDMENUENTRY,
-    FUNC_EDITMENUENTRY,
-    FUNC_LOADSTAGE,
-    FUNC_DRAWRECT,
-    FUNC_CLASSICTINT,
-    FUNC_RESETOBJECTENTITY,
-    FUNC_BOXCOLLISIONTEST,
-    FUNC_CREATETEMPOBJECT,
-    FUNC_PROCESSOBJECTMOVEMENT,
-    FUNC_PROCESSOBJECTCONTROL,
-    FUNC_PROCESSANIMATION,
-    FUNC_DRAWOBJECTANIMATION,
-    FUNC_SETMUSICTRACK,
-    FUNC_PLAYMUSIC,
-    FUNC_STOPMUSIC,
-    FUNC_PAUSEMUSIC,
-    FUNC_RESUMEMUSIC,
-    FUNC_SWAPMUSICTRACK,
-    FUNC_PLAYSFX,
-    FUNC_STOPSFX,
-    FUNC_SETSFXATTRIBUTES,
-    FUNC_OBJECTTILECOLLISION,
-    FUNC_OBJECTTILEGRIP,
-    FUNC_LOADVIDEO,
-    FUNC_NEXTVIDEOFRAME,
-    FUNC_NOT,
-    FUNC_DRAW3DSCENE,
-    FUNC_SETIDENTITYMATRIX,
-    FUNC_MATRIXMULTIPLY,
-    FUNC_MATRIXTRANSLATEXYZ,
-    FUNC_MATRIXSCALEXYZ,
-    FUNC_MATRIXROTATEX,
-    FUNC_MATRIXROTATEY,
-    FUNC_MATRIXROTATEZ,
-    FUNC_MATRIXROTATEXYZ,
-#if !RETRO_REV00
-    FUNC_MATRIXINVERSE,
-#endif
-    FUNC_TRANSFORMVERTICES,
-    FUNC_CALLFUNCTION,
-    FUNC_RETURN,
-    FUNC_SETLAYERDEFORMATION,
-    FUNC_CHECKTOUCHRECT,
-    FUNC_GETTILELAYERENTRY,
-    FUNC_SETTILELAYERENTRY,
-    FUNC_GETBIT,
-    FUNC_SETBIT,
-    FUNC_CLEARDRAWLIST,
-    FUNC_ADDDRAWLISTENTITYREF,
-    FUNC_GETDRAWLISTENTITYREF,
-    FUNC_SETDRAWLISTENTITYREF,
-    FUNC_GET16X16TILEINFO,
-    FUNC_SET16X16TILEINFO,
-    FUNC_COPY16X16TILE,
-    FUNC_GETANIMATIONBYNAME,
-    FUNC_READSAVERAM,
-    FUNC_WRITESAVERAM,
-#if RETRO_REV00 || RETRO_REV01
-    FUNC_LOADTEXTFONT,
-#endif
-    FUNC_LOADTEXTFILE,
-    FUNC_GETTEXTINFO,
-#if RETRO_REV00 || RETRO_REV01
-    FUNC_DRAWTEXT,
-#endif
-    FUNC_GETVERSIONNUMBER,
-    FUNC_GETTABLEVALUE,
-    FUNC_SETTABLEVALUE,
-    FUNC_CHECKCURRENTSTAGEFOLDER,
-    FUNC_ABS,
-    FUNC_CALLNATIVEFUNCTION,
-    FUNC_CALLNATIVEFUNCTION2,
-    FUNC_CALLNATIVEFUNCTION4,
-    FUNC_SETOBJECTRANGE,
-#if !RETRO_REV00 && !RETRO_REV01
-    FUNC_GETOBJECTVALUE,
-    FUNC_SETOBJECTVALUE,
-    FUNC_COPYOBJECT,
-#endif
-    FUNC_PRINT,
-    FUNC_MAX_CNT
-};
+// enum ScrVar / enum ScrFunc live in ScriptForever.hpp (shared with ScriptForever.cpp)
 
 #if RETRO_USE_COMPILER
 void CheckAliasText(char *text)
@@ -1388,8 +1033,44 @@ void CheckStaticText(char *text)
         ++*cnt;
     }
 }
+// Emits the current table's values into script data and registers it (public or private)
+static bool currentTableSized = false;
+void FinalizeTable()
+{
+    currentTable->dataPos       = scriptDataPos;
+    scriptData[scriptDataPos++] = currentTable->valueCount;
+    for (int v = 0; v < currentTable->valueCount; ++v) {
+        currentTable->values[v].dataPos = scriptDataPos;
+        scriptData[scriptDataPos++]     = currentTable->values[v].value;
+    }
+
+    if (curTablePublic) {
+        for (int t = 0; t < publicTableCount; ++t) {
+            if (StrComp(publicTables[t].name, currentTable->name)) {
+                PrintLog("Warning: Table %s has already been used!", currentTable->name);
+            }
+        }
+
+        publicTables[publicTableCount] = *currentTable;
+        ++publicTableCount;
+    }
+    else {
+        for (int t = 0; t < privateTableCount; ++t) {
+            if (StrComp(privateTables[t].name, currentTable->name)) {
+                PrintLog("Warning: Table %s has already been used!", currentTable->name);
+            }
+        }
+
+        privateTables[privateTableCount] = *currentTable;
+        ++privateTableCount;
+    }
+
+    currentTable = NULL;
+}
+
 TableInfo *CheckTableText(char *text)
 {
+    currentTableSized = false;
     if (FindStringToken(text, "publictable", 1) && FindStringToken(text, "privatetable", 1))
         return NULL;
     
@@ -1423,10 +1104,37 @@ TableInfo *CheckTableText(char *text)
     MEM_ZEROP(table);
 
     int namePos = 0;
-    while (text[strPos]) {
+    while (text[strPos] && text[strPos] != '[') {
         table->name[namePos++] = text[strPos++];
     }
     table->name[namePos] = 0;
+
+    // v4 "Plus"/Origins syntax: "public table Name[size]" declares a zero-filled table with no endtable block
+    if (text[strPos] == '[') {
+        char sizeStr[0x20];
+        int sizePos = 0;
+        ++strPos;
+        while (text[strPos] && text[strPos] != ']' && sizePos < 0x1F) sizeStr[sizePos++] = text[strPos++];
+        sizeStr[sizePos] = 0;
+
+        int size = 0;
+        if (!ConvertStringToInteger(sizeStr, &size)) {
+            for (int a = 0; a < publicAliasCount; ++a)
+                if (StrComp(sizeStr, publicAliases[a].name))
+                    ConvertStringToInteger(publicAliases[a].value, &size);
+            for (int a = 0; a < privateAliasCount; ++a)
+                if (StrComp(sizeStr, privateAliases[a].name))
+                    ConvertStringToInteger(privateAliases[a].value, &size);
+        }
+        if (size < 1) {
+            PrintLog("WARNING: Unable to parse table size!");
+            size = 1;
+        }
+        if (size > TABLE_ENTRY_COUNT)
+            size = TABLE_ENTRY_COUNT;
+        table->valueCount = size;
+        currentTableSized = true;
+    }
     return table;
 }
 void ConvertArithmaticSyntax(char *text)
@@ -1556,7 +1264,7 @@ void ConvertForeachStatement(char *text)
         jumpTableData[jumpTableDataPos++]   = scriptDataPos - scriptDataOffset;
         jumpTableData[jumpTableDataPos++]   = 0;
     }
-    else if (FindStringToken(text, "ALL_ENTITIES", 1) > 0) { // foreach (all entities)
+    else if (FindStringToken(text, "ALL_ENTITIES", 1) > 0 || FindStringToken(text, "ALL_ENTITES", 1) > 0) { // foreach (all entities; Forever 1.5 scripts misspell it)
         StrCopy(dest, functions[FUNC_FOREACHALL].name);
         StrAdd(dest, "(");
         AppendIntegerToString(dest, jumpTableDataPos - jumpTableDataOffset);
@@ -1625,7 +1333,10 @@ void ConvertFunctionText(char *text)
             i          = FUNC_MAX_CNT;
         }
     }
-    if (opcode <= 0) {
+    if (opcode <= 0 && scriptCheckMode) {
+        ReportScriptCheck("OPCODE", funcName, lineID);
+    }
+    else if (opcode <= 0) {
         SetupTextMenu(&gameMenu[0], 0);
         AddTextMenuEntry(&gameMenu[0], "SCRIPT PARSING FAILED");
         AddTextMenuEntry(&gameMenu[0], " ");
@@ -2052,7 +1763,11 @@ void ConvertFunctionText(char *text)
                         value = i;
                 }
 
-                if (value == -1 && Engine.gameMode != ENGINE_SCRIPTERROR) {
+                if (value == -1 && scriptCheckMode) {
+                    ReportScriptCheck("OPERAND", funcName, lineID);
+                    value = 0;
+                }
+                else if (value == -1 && Engine.gameMode != ENGINE_SCRIPTERROR) {
                     SetupTextMenu(&gameMenu[0], 0);
                     AddTextMenuEntry(&gameMenu[0], "SCRIPT PARSING FAILED");
                     AddTextMenuEntry(&gameMenu[0], " ");
@@ -2778,6 +2493,7 @@ void ParseScriptFile(char *scriptName, int scriptID)
     char scriptPath[0x40];
     StrCopy(scriptPath, "Scripts/");
     StrAdd(scriptPath, scriptName);
+    StrCopy(scriptCheckFile, scriptName);
     FileInfo info;
     if (LoadFile(scriptPath, &info)) {
         int readMode   = READMODE_NORMAL;
@@ -2850,7 +2566,11 @@ void ParseScriptFile(char *scriptName, int scriptID)
                     CheckStaticText(scriptText);
 
                     currentTable = CheckTableText(scriptText);
-                    if (currentTable) {
+                    if (currentTable && currentTableSized) {
+                        FinalizeTable();
+                        StrCopy(scriptText, "");
+                    }
+                    else if (currentTable) {
                         parseMode = PARSEMODE_TABLEREAD;
                         StrCopy(scriptText, "");
                     }
@@ -3009,36 +2729,8 @@ void ParseScriptFile(char *scriptName, int scriptID)
                         ReadTableValues(scriptText);
                     }
                     else {
-                        currentTable->dataPos       = scriptDataPos;
-                        scriptData[scriptDataPos++] = currentTable->valueCount;
-                        for (int v = 0; v < currentTable->valueCount; ++v) {
-                            currentTable->values[v].dataPos = scriptDataPos;
-                            scriptData[scriptDataPos++]     = currentTable->values[v].value;
-                        }
-
-                        if (curTablePublic) {
-                            for (int t = 0; t < publicTableCount; ++t) {
-                                if (StrComp(publicTables[t].name, currentTable->name)) {
-                                    PrintLog("Warning: Table %s has already been used!", currentTable->name);
-                                }
-                            }
-
-                            publicTables[publicTableCount] = *currentTable;
-                            ++publicTableCount;
-                        }
-                        else {
-                            for (int t = 0; t < privateTableCount; ++t) {
-                                if (StrComp(privateTables[t].name, currentTable->name)) {
-                                    PrintLog("Warning: Table %s has already been used!", currentTable->name);
-                                }
-                            }
-
-                            privateTables[privateTableCount] = *currentTable;
-                            ++privateTableCount;
-                        }
-
-                        currentTable = NULL;
-                        parseMode    = PARSEMODE_SCOPELESS;
+                        FinalizeTable();
+                        parseMode = PARSEMODE_SCOPELESS;
                     }
                     break;
                 default: break;
@@ -3350,7 +3042,8 @@ void ProcessScript(int scriptCodePtr, int jumpTablePtr, byte scriptEvent)
             int opcodeType = scriptData[scriptDataPtr++];
 
             if (opcodeType == SCRIPTVAR_VAR) {
-                int arrayVal = 0;
+                int arrayVal  = 0;
+                int inputSlot = 1; // index as written in the script, for keyPress[n]/keyDown[n]
                 switch (scriptData[scriptDataPtr++]) {
                     case VARARR_NONE: arrayVal = objectEntityPos; break;
                     case VARARR_ARRAY:
@@ -3358,25 +3051,29 @@ void ProcessScript(int scriptCodePtr, int jumpTablePtr, byte scriptEvent)
                             arrayVal = scriptEng.arrayPosition[scriptData[scriptDataPtr++]];
                         else
                             arrayVal = scriptData[scriptDataPtr++];
+                        inputSlot = arrayVal;
                         break;
                     case VARARR_ENTNOPLUS1:
                         if (scriptData[scriptDataPtr++] == 1)
                             arrayVal = scriptEng.arrayPosition[scriptData[scriptDataPtr++]] + objectEntityPos;
                         else
                             arrayVal = scriptData[scriptDataPtr++] + objectEntityPos;
+                        inputSlot = arrayVal - objectEntityPos;
                         break;
                     case VARARR_ENTNOMINUS1:
                         if (scriptData[scriptDataPtr++] == 1)
                             arrayVal = objectEntityPos - scriptEng.arrayPosition[scriptData[scriptDataPtr++]];
                         else
                             arrayVal = objectEntityPos - scriptData[scriptDataPtr++];
+                        inputSlot = arrayVal - objectEntityPos;
                         break;
                     default: break;
                 }
 
                 // Variables
-                switch (scriptData[scriptDataPtr++]) {
-                    default: break;
+                int varID = scriptData[scriptDataPtr++];
+                switch (varID) {
+                    default: scriptEng.operands[i] = GetForeverVariable(varID, arrayVal, inputSlot); break;
                     case VAR_TEMP0: scriptEng.operands[i] = scriptEng.temp[0]; break;
                     case VAR_TEMP1: scriptEng.operands[i] = scriptEng.temp[1]; break;
                     case VAR_TEMP2: scriptEng.operands[i] = scriptEng.temp[2]; break;
@@ -4049,7 +3746,7 @@ void ProcessScript(int scriptCodePtr, int jumpTablePtr, byte scriptEvent)
                     case VAR_ENGINEBGMVOLUME: scriptEng.operands[i] = bgmVolume; break;
                     case VAR_ENGINEPLATFORMID: scriptEng.operands[i] = RETRO_GAMEPLATFORMID; break;
                     case VAR_ENGINETRIALMODE: scriptEng.operands[i] = Engine.trialMode; break;
-                    case VAR_ENGINEDEVICETYPE: scriptEng.operands[i] = RETRO_DEVICETYPE; break;
+                    case VAR_ENGINEDEVICETYPE: scriptEng.operands[i] = Engine.gameDeviceType; break;
 #if RETRO_USE_HAPTICS
                     case VAR_HAPTICSENABLED: scriptEng.operands[i] = Engine.hapticsEnabled; break;
 #endif
@@ -4092,7 +3789,10 @@ void ProcessScript(int scriptCodePtr, int jumpTablePtr, byte scriptEvent)
 
         // Functions
         switch (opcode) {
-            default: break;
+            default:
+                if (ProcessForeverFunction(opcode, scriptEng.operands))
+                    opcodeSize = 0;
+                break;
             case FUNC_END: running = false; break;
             case FUNC_EQUAL: scriptEng.operands[0] = scriptEng.operands[1]; break;
             case FUNC_ADD: scriptEng.operands[0] += scriptEng.operands[1]; break;
@@ -5619,7 +5319,8 @@ void ProcessScript(int scriptCodePtr, int jumpTablePtr, byte scriptEvent)
         for (int i = 0; i < opcodeSize; ++i) {
             int opcodeType = scriptData[scriptDataPtr++];
             if (opcodeType == SCRIPTVAR_VAR) {
-                int arrayVal = 0;
+                int arrayVal  = 0;
+                int inputSlot = 1; // index as written in the script, for keyPress[n]/keyDown[n]
                 switch (scriptData[scriptDataPtr++]) { // variable
                     case VARARR_NONE: arrayVal = objectEntityPos; break;
                     case VARARR_ARRAY:
@@ -5627,25 +5328,29 @@ void ProcessScript(int scriptCodePtr, int jumpTablePtr, byte scriptEvent)
                             arrayVal = scriptEng.arrayPosition[scriptData[scriptDataPtr++]];
                         else
                             arrayVal = scriptData[scriptDataPtr++];
+                        inputSlot = arrayVal;
                         break;
                     case VARARR_ENTNOPLUS1:
                         if (scriptData[scriptDataPtr++] == 1)
                             arrayVal = objectEntityPos + scriptEng.arrayPosition[scriptData[scriptDataPtr++]];
                         else
                             arrayVal = objectEntityPos + scriptData[scriptDataPtr++];
+                        inputSlot = arrayVal - objectEntityPos;
                         break;
                     case VARARR_ENTNOMINUS1:
                         if (scriptData[scriptDataPtr++] == 1)
                             arrayVal = objectEntityPos - scriptEng.arrayPosition[scriptData[scriptDataPtr++]];
                         else
                             arrayVal = objectEntityPos - scriptData[scriptDataPtr++];
+                        inputSlot = arrayVal - objectEntityPos;
                         break;
                     default: break;
                 }
 
                 // Variables
-                switch (scriptData[scriptDataPtr++]) {
-                    default: break;
+                int varID = scriptData[scriptDataPtr++];
+                switch (varID) {
+                    default: SetForeverVariable(varID, arrayVal, inputSlot, scriptEng.operands[i]); break;
                     case VAR_TEMP0: scriptEng.temp[0] = scriptEng.operands[i]; break;
                     case VAR_TEMP1: scriptEng.temp[1] = scriptEng.operands[i]; break;
                     case VAR_TEMP2: scriptEng.temp[2] = scriptEng.operands[i]; break;

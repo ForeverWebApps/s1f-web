@@ -59,6 +59,11 @@ int InitAudioPlayback()
     want.callback = ProcessAudioPlayback;
 
 #if RETRO_USING_SDL2
+    // SDL_Init(SDL_INIT_EVERYTHING) fails as a whole if any subsystem is unavailable (e.g. haptics in
+    // a browser), which leaves audio uninitialised, so make sure it's up before opening the device
+    if (!SDL_WasInit(SDL_INIT_AUDIO))
+        SDL_InitSubSystem(SDL_INIT_AUDIO);
+
     if ((audioDevice = SDL_OpenAudioDevice(nullptr, 0, &want, &audioDeviceFormat, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE)) > 0) {
         audioEnabled = true;
         SDL_PauseAudioDevice(audioDevice, 0);

@@ -499,6 +499,10 @@ void RetroEngine::Run()
 {
     Engine.deltaTime = 0.0f;
 
+#if RETRO_PLATFORM == RETRO_WEB
+    // Browsers can't block in a loop: hand frame pacing to requestAnimationFrame (Web.cpp)
+    Web_RunMainLoop();
+#else
     unsigned long long targetFreq = SDL_GetPerformanceFrequency() / Engine.refreshRate;
     unsigned long long curTicks   = 0;
     unsigned long long prevTicks  = 0;
@@ -512,114 +516,127 @@ void RetroEngine::Run()
                 continue;
             prevTicks = curTicks;
         //}
-
-        Engine.deltaTime = 1.0 / 60;
 #endif
-        running = processEvents();
 
         if (lastFPS != Engine.refreshRate) {
 		    targetFreq = SDL_GetPerformanceFrequency() / Engine.refreshRate;
 			lastFPS = Engine.refreshRate;
 		}
 		
-        // Focus Checks
+        RunFrame();
+    }
+
+    Shutdown();
+#endif
+}
+
+void RetroEngine::RunFrame()
+{
+#if !RETRO_USE_ORIGINAL_CODE
+    Engine.deltaTime = 1.0 / 60;
+#endif
+    running = processEvents();
+
+    // Focus Checks
 		/*
-        if (!(disableFocusPause & 2)) {
-            if (!Engine.hasFocus) {
-                if (!(Engine.focusState & 1))
-                    Engine.focusState = PauseSound() ? 3 : 1;
-            }
-            else if (Engine.focusState) {
-                if ((Engine.focusState & 2))
-                    ResumeSound();
-                Engine.focusState = 0;
-            }
+    if (!(disableFocusPause & 2)) {
+        if (!Engine.hasFocus) {
+            if (!(Engine.focusState & 1))
+                Engine.focusState = PauseSound() ? 3 : 1;
         }
+        else if (Engine.focusState) {
+            if ((Engine.focusState & 2))
+                ResumeSound();
+            Engine.focusState = 0;
+        }
+    }
 		*/
 
-        if (!(Engine.focusState & 1) || vsPlaying) {
+    if (!(Engine.focusState & 1) || vsPlaying) {
 #if !RETRO_USE_ORIGINAL_CODE
-            for (int s = 0; s < gameSpeed; ++s) {
-                ProcessInput();
+        for (int s = 0; s < gameSpeed; ++s) {
+            ProcessInput();
 #endif
-
-#if !RETRO_USE_ORIGINAL_CODE
-                if (!masterPaused || frameStep) {
-#endif
-                    ProcessNativeObjects();
-#if !RETRO_USE_ORIGINAL_CODE
-                }
-#endif
-            }
 
 #if !RETRO_USE_ORIGINAL_CODE
             if (!masterPaused || frameStep) {
 #endif
-                FlipScreen();
+                ProcessNativeObjects();
+#if !RETRO_USE_ORIGINAL_CODE
+            }
+#endif
+        }
+
+#if !RETRO_USE_ORIGINAL_CODE
+        if (!masterPaused || frameStep) {
+#endif
+            FlipScreen();
 
 #if !RETRO_USE_ORIGINAL_CODE
 #if RETRO_USING_OPENGL && RETRO_USING_SDL2
-                SDL_GL_SwapWindow(Engine.window);
+            SDL_GL_SwapWindow(Engine.window);
 #endif
-                frameStep = false;
-            }
+            frameStep = false;
+        }
 #endif
 
 #if RETRO_PLATFORM == RETRO_SWITCH
-            //it's time for some devmenu switch hacks
-            if (getControllerButton(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) && Engine.devMenu) {
-                if (getControllerButton(SDL_CONTROLLER_BUTTON_BACK)) {
-                    SDL_Event event;
-                    event.type           = SDL_KEYDOWN;
-                    event.key.keysym.sym = SDLK_ESCAPE;
-                    SDL_PushEvent(&event);
-                }
-                if (getControllerButton(SDL_CONTROLLER_BUTTON_ZL)) {
-                    if (!masterPaused) masterPaused = true;
-                }
-                else {
-                    if (masterPaused) masterPaused = false;
-                }
-
-                if (masterPaused) {
-                    if (getControllerButton(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) {
-                        if (!devDownTimer++) frameStep = true;
-                    }
-                    else devDownTimer = 0;
-                }
-                else {
-                    if (getControllerButton(SDL_CONTROLLER_BUTTON_ZR)) {
-                        Engine.gameSpeed = Engine.fastForwardSpeed;
-                    }
-                    else Engine.gameSpeed = 1;
-                }
+        //it's time for some devmenu switch hacks
+        if (getControllerButton(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) && Engine.devMenu) {
+            if (getControllerButton(SDL_CONTROLLER_BUTTON_BACK)) {
+                SDL_Event event;
+                event.type           = SDL_KEYDOWN;
+                event.key.keysym.sym = SDLK_ESCAPE;
+                SDL_PushEvent(&event);
+            }
+            if (getControllerButton(SDL_CONTROLLER_BUTTON_ZL)) {
+                if (!masterPaused) masterPaused = true;
             }
             else {
-                if (Engine.gameSpeed != 1) 
-                    Engine.gameSpeed = 1;
-                
-                if (masterPaused)
-                    masterPaused = false;
-            } 
+                if (masterPaused) masterPaused = false;
+            }
+
+            if (masterPaused) {
+                if (getControllerButton(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) {
+                    if (!devDownTimer++) frameStep = true;
+                }
+                else devDownTimer = 0;
+            }
+            else {
+                if (getControllerButton(SDL_CONTROLLER_BUTTON_ZR)) {
+                    Engine.gameSpeed = Engine.fastForwardSpeed;
+                }
+                else Engine.gameSpeed = 1;
+            }
+        }
+        else {
+            if (Engine.gameSpeed != 1) 
+                Engine.gameSpeed = 1;
+            
+            if (masterPaused)
+                masterPaused = false;
+        } 
 #endif
 
 
 #if RETRO_REV00
-            Engine.message = MESSAGE_NONE;
+        Engine.message = MESSAGE_NONE;
 #endif
 
 #if RETRO_USE_HAPTICS
-            int hapticID = GetHapticEffectNum();
-            if (hapticID >= 0) {
-                // playHaptics(hapticID);
-            }
-            else if (hapticID == HAPTIC_STOP) {
-                // stopHaptics();
-            }
-#endif
+        int hapticID = GetHapticEffectNum();
+        if (hapticID >= 0) {
+            // playHaptics(hapticID);
         }
+        else if (hapticID == HAPTIC_STOP) {
+            // stopHaptics();
+        }
+#endif
     }
+}
 
+void RetroEngine::Shutdown()
+{
     ReleaseAudioDevice();
     StopVideoPlayback();
     ReleaseRenderDevice();

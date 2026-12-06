@@ -68,8 +68,10 @@ endif
 
 # =============================================================================
 
+ifneq ($(PLATFORM),Emscripten)
 CFLAGS += `$(PKGCONFIG) --cflags sdl2 ogg vorbis theora vorbisfile theoradec`
 LIBS   += `$(PKGCONFIG) --libs-only-l --libs-only-L sdl2 ogg vorbis theora vorbisfile theoradec`
+endif
 
 #CFLAGS += -Wno-strict-aliasing -Wno-narrowing -Wno-write-strings
 
@@ -107,17 +109,24 @@ SOURCES = \
     RSDKv4/Scene        \
     RSDKv4/Scene3D      \
     RSDKv4/Script       \
+    RSDKv4/ScriptForever \
     RSDKv4/Sprite       \
     RSDKv4/String       \
     RSDKv4/Text         \
     RSDKv4/Userdata     \
     RSDKv4/Video        \
+    RSDKv4/Web          \
     RSDKv4/main         \
     RSDKv4/fcaseopen    \
     RSDKv4/NativeObjects/All                \
     dependencies/all/theoraplay/theoraplay  \
     dependencies/all/tinyxml2/tinyxml2
 	
+ifeq ($(PLATFORM),Emscripten)
+# theoraplay needs pthreads; swap in a stub that makes videos skip (see dependencies/web)
+SOURCES := $(filter-out dependencies/all/theoraplay/theoraplay,$(SOURCES)) dependencies/web/theoraplay_stub
+endif
+
 ifneq ($(FORCE_CASE_INSENSITIVE),)
 	CXXFLAGS_ALL += -DFORCE_CASE_INSENSITIVE
 endif
@@ -135,7 +144,7 @@ $(shell mkdir -p $(OBJDIR))
 $(OBJDIR)/%.o: %.c
 	@mkdir -p $(@D)
 	@echo -n Compiling $<...
-	$(CC) -c $(CFLAGS) $(INCLUDES) $(DEFINES) $< -o $@
+	$(CC) -c $(filter-out -std=c++%,$(CFLAGS)) $(INCLUDES) $(DEFINES) $< -o $@
 	@echo " Done!"
 
 $(OBJDIR)/%.o: %.cpp

@@ -1,0 +1,38 @@
+# Web / iOS home-screen build
+
+A WebAssembly build of the engine that runs in any modern browser and can be installed on iOS with
+Safari's **Share → Add to Home Screen**.
+
+## Build
+
+```bash
+git clone https://github.com/emscripten-core/emsdk.git ~/emsdk && ~/emsdk/emsdk install latest && ~/emsdk/emsdk activate latest
+git submodule update --init dependencies/all/stb-image dependencies/all/tinyxml2 dependencies/all/theoraplay
+web/build.sh
+```
+
+The deployable site is `web/dist/`. Serve it from any static host over HTTPS (service workers and
+home-screen installs need HTTPS; `localhost` is exempt for testing):
+
+```bash
+python3 -m http.server 8099 --directory web/dist
+```
+
+After changing compile flags in `Makefile_cfgs/Platforms/Emscripten.cfg`, run `emmake make clean` first:
+the Makefile doesn't track flag changes.
+
+## How it works
+
+- `launcher.js` mounts IndexedDB storage at `/s1f/` (the engine's `BASE_PATH`) and asks for the game
+  files once. They're stored on the device, never uploaded or hosted.
+- The engine starts on a tap, because iOS only allows audio after a user gesture.
+- `RSDKv4/Web.cpp` drives the game from `requestAnimationFrame`, locked to 60 updates a second, and flushes saves to
+  IndexedDB after every save, settings or mod-config write.
+- Touch devices get the mobile UI (virtual D-pad). Everything else gets the keyboard/controller UI.
+  You can force either one with `Module.s1fDeviceType = "mobile" | "standard"` in `launcher.js`.
+
+## Known gaps
+
+- Videos (`.ogv`) are skipped. theoraplay needs threads, which need cross-origin-isolation headers.
+- 2P VS networking is compiled out, because browsers have no raw sockets.
+- There's no in-app mod manager yet. Only the files listed on the setup screen can be imported.

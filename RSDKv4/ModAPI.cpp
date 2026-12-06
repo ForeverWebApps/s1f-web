@@ -411,6 +411,9 @@ void SaveMods()
 
         modConfig.Write(mod_config.c_str(), false);
     }
+#if RETRO_PLATFORM == RETRO_WEB
+    Web_RequestSync();
+#endif
 }
 
 void RefreshEngine()

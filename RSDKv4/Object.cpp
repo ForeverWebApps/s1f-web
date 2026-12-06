@@ -362,6 +362,18 @@ void ProcessObjectControl(Entity *player)
         }
         player->jumpHold  = inputDown.C || inputDown.B || inputDown.A;
         player->jumpPress = inputPress.C || inputPress.B || inputPress.A;
+
+        // Forever 1.5 mirror mode: the screen is flipped, so flip the d-pad to match
+        if (player->keyFlip & 1) {
+            byte l = player->left;
+            player->left  = player->right;
+            player->right = l;
+        }
+        if (player->keyFlip & 2) {
+            byte u = player->up;
+            player->up   = player->down;
+            player->down = u;
+        }
     }
 }
 

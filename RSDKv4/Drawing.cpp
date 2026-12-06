@@ -1,4 +1,7 @@
 #include "RetroEngine.hpp"
+#if RETRO_PLATFORM == RETRO_WEB
+#include <emscripten.h>
+#endif
 
 ushort blendLookupTable[0x20 * 0x100];
 ushort subtractLookupTable[0x20 * 0x100];
@@ -84,10 +87,18 @@ int InitRenderDevice()
 #endif
 #endif
 #if RETRO_DEVICETYPE == RETRO_MOBILE
+#if RETRO_PLATFORM != RETRO_WEB // the web page sizes the canvas to the viewport itself
     Engine.startFullScreen = true;
+#endif
 
     SDL_DisplayMode dm;
+#if RETRO_PLATFORM == RETRO_WEB
+    // SDL reports a 0x0 display before the canvas exists; use the browser viewport instead
+    dm.w = EM_ASM_INT({ return window.innerWidth; });
+    dm.h = EM_ASM_INT({ return window.innerHeight; });
+#else
     SDL_GetDesktopDisplayMode(0, &dm);
+#endif
 
     bool landscape = dm.h < dm.w;
     int h          = landscape ? dm.w : dm.h;
@@ -99,6 +110,12 @@ int InitRenderDevice()
 
     if (SCREEN_XSIZE >= 500)
         SCREEN_XSIZE = 500;
+#if RETRO_PLATFORM == RETRO_WEB
+    if (SCREEN_XSIZE < 320) // narrower than 4:3 (e.g. a bad viewport reading)
+        SCREEN_XSIZE = 320;
+    // The width comes from this device's screen, not settings.ini (which may come from a PC install)
+    SCREEN_XSIZE_CONFIG = SCREEN_XSIZE;
+#endif
 #endif
 
     SCREEN_CENTERX = SCREEN_XSIZE / 2;
@@ -957,6 +974,15 @@ void SetupViewport()
 
 void SetFullScreen(bool fs)
 {
+#if RETRO_PLATFORM == RETRO_WEB
+    // The canvas already fills the page; browser fullscreen needs a user gesture, so let the page decide
+    Engine.isFullScreen = fs;
+    EM_ASM({
+        if (Module.s1fSetFullscreen)
+            Module.s1fSetFullscreen($0);
+    }, fs);
+    return;
+#endif
     if (fs) {
 #if RETRO_USING_SDL1
         Engine.windowSurface =
@@ -1254,6 +1280,7 @@ void DrawStageGFX()
         }
 
         DrawObjectList(5);
+        ApplyMirrorForLayer(6); // HUD layer can be flipped separately from the world (mirror mode)
         DrawObjectList(6);
     }
 
@@ -1276,6 +1303,9 @@ void DrawStageGFX()
 			case 2:
 			DrawClassicFade(0, 0, SCREEN_XSIZE, SCREEN_YSIZE, fadeR, fadeG, fadeB, fadeX);
 			break;
+			case 3:
+			DrawClassicFadeOrdered(0, 0, SCREEN_XSIZE, SCREEN_YSIZE, fadeR, fadeG, fadeB, fadeX, true);
+			break;
         }
     }
     else {
@@ -1288,9 +1318,14 @@ void DrawStageGFX()
 			case 2:
 			DrawClassicFade(0, 0, SCREEN_XSIZE, SCREEN_YSIZE, fadeR, fadeG, fadeB, fadeX);
 			break;
+			case 3:
+			DrawClassicFadeOrdered(0, 0, SCREEN_XSIZE, SCREEN_YSIZE, fadeR, fadeG, fadeB, fadeX, true);
+			break;
         }
     }
 #endif
+
+    FinishMirrorFrame(); // mirror mode: flip whatever is still pending (no-op when not mirrored)
 
 #if !RETRO_USE_ORIGINAL_CODE
     if (!drawStageGFXHQ)
@@ -2693,9 +2728,27 @@ void Draw3DSkyLayer(int layerID)
 #endif
 }
 
-void DrawClassicFade(int XPos, int YPos, int width, int height, int R, int G, int B, int A)
+// Mega Drive style palette fade: each colour channel steps toward the target, and the fade "budget" A
+// is spent one channel at a time. Fade-out walks red -> green -> blue, fade-in walks blue -> green -> red
+// (SetClassicFadeIn/DrawClassicFadeIn from Forever 1.5).
+static inline int StepChannel(int cur, int target, int *budget)
 {
-	
+    if (*budget <= 0 || cur == target)
+        return cur;
+    int dif = cur < target ? target - cur : cur - target;
+    if (dif >= *budget) {
+        cur += cur < target ? *budget : -*budget;
+        *budget = 0;
+    }
+    else {
+        *budget -= dif;
+        cur = target;
+    }
+    return cur;
+}
+
+void DrawClassicFadeOrdered(int XPos, int YPos, int width, int height, int R, int G, int B, int A, bool blueFirst)
+{
 #if RETRO_SOFTWARE_RENDER
     if (width + XPos > GFX_LINESIZE)
         width = GFX_LINESIZE - XPos;
@@ -2712,113 +2765,49 @@ void DrawClassicFade(int XPos, int YPos, int width, int height, int R, int G, in
     }
     if (width <= 0 || height <= 0 || A <= 0)
         return;
-	
-	//A works differently here, and we're going to tweak the value to compensate
-	A *= 3;
-	A >>= 3;
-	
+
+    // A works differently here, and we're going to tweak the value to compensate
+    A *= 3;
+    A >>= 3;
+
     int pitch              = GFX_LINESIZE - width;
     ushort *frameBufferPtr = &Engine.frameBuffer[XPos + GFX_LINESIZE * YPos];
     ushort clr             = PACK_RGB888(R, G, B);
+    int trgR               = (clr & 0xF800) >> 11;
+    int trgG               = (clr & 0x7E0) >> 6;
+    int trgB               = clr & 0x1F;
 
-	int h = height;
-	while (h--) {
-		int w = width;
-		while (w--) {
-			int dif;
-			
-			int Awork = A;
-			
-			int R = (*frameBufferPtr & 0xF800) >> 11;
-			int G = (*frameBufferPtr & 0x7E0) >> 6;
-			int B = *frameBufferPtr & 0x1F;
-			
-			int trgR = (clr & 0xF800) >> 11;
-			int trgG = (clr & 0x7E0) >> 6;
-			int trgB = clr & 0x1F;
-			
-			if (Awork > 0) {	
-				if (trgR > R) {
-					dif = trgR - R;
-					if (dif >= Awork) {
-							R += Awork;
-							Awork = 0;
-					}
-					else {
-						R = trgR;
-						Awork -= dif;
-					}
-				}
-				else if (trgR < R) {
-					dif = R - trgR;
-					if (dif >= Awork) {
-							R -= Awork;
-							Awork = 0;
-					}
-					else {
-						R = trgR;
-						Awork -= dif;
-					}
-				}
-			}
-			if (Awork > 0) {	
-				if (trgG > G) {
-					dif = trgG - G;
-					if (dif >= Awork) {
-							G += Awork;
-							Awork = 0;
-					}
-					else {
-						G = trgG;
-						Awork -= dif;
-					}
-				}
-				else if (trgG < G) {
-					dif = G - trgG;
-					if (dif >= Awork) {
-							G -= Awork;
-							Awork = 0;
-					}
-					else {
-						G = trgG;
-						Awork -= dif;
-					}
-				}
-			}
-			if (Awork > 0) {	
-				if (trgB > B) {
-					dif = trgB - B;
-					if (dif >= Awork) {
-							B += Awork;
-							Awork = 0;
-					}
-					else {
-						B = trgB;
-						Awork -= dif;
-					}
-				}
-				else if (trgB < B) {
-					dif = B - trgB;
-					if (dif >= Awork) {
-							B -= Awork;
-							Awork = 0;
-					}
-					else {
-						B = trgB;
-						Awork -= dif;
-					}
-				}
-			}
-			
-			R <<= 11;
-			G <<= 6;
+    int h = height;
+    while (h--) {
+        int w = width;
+        while (w--) {
+            int budget = A;
+            int r      = (*frameBufferPtr & 0xF800) >> 11;
+            int g      = (*frameBufferPtr & 0x7E0) >> 6;
+            int b      = *frameBufferPtr & 0x1F;
 
-			*frameBufferPtr = R | G | B;
-			++frameBufferPtr;
-		}
-		frameBufferPtr += pitch;
+            if (blueFirst) {
+                b = StepChannel(b, trgB, &budget);
+                g = StepChannel(g, trgG, &budget);
+                r = StepChannel(r, trgR, &budget);
+            }
+            else {
+                r = StepChannel(r, trgR, &budget);
+                g = StepChannel(g, trgG, &budget);
+                b = StepChannel(b, trgB, &budget);
+            }
+
+            *frameBufferPtr = (r << 11) | (g << 6) | b;
+            ++frameBufferPtr;
+        }
+        frameBufferPtr += pitch;
     }
 #endif
+}
+
+void DrawClassicFade(int XPos, int YPos, int width, int height, int R, int G, int B, int A)
+{
+    DrawClassicFadeOrdered(XPos, YPos, width, height, R, G, B, A, false);
 }
 
 void DrawRectangle(int XPos, int YPos, int width, int height, int R, int G, int B, int A)

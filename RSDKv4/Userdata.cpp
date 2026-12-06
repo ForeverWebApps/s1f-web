@@ -190,6 +190,9 @@ bool WriteSaveRAMData()
         return false;
     fWrite(saveRAM, sizeof(int), SAVEDATA_SIZE, saveFile);
     fClose(saveFile);
+#if RETRO_PLATFORM == RETRO_WEB
+    Web_RequestSync();
+#endif
     return true;
 }
 
@@ -817,6 +820,9 @@ void WriteSettings()
 #endif
 
     ini.Write(buffer, false);
+#if RETRO_PLATFORM == RETRO_WEB
+    Web_RequestSync();
+#endif
 }
 
 void ReadUserdata()

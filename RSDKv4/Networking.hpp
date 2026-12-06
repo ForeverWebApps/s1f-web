@@ -1,11 +1,22 @@
 #ifndef NETWORKING_H
 #define NETWORKING_H
 
+#define PACKET_SIZE 0x1000
+
+// Needed by Userdata even when networking is compiled out (e.g. the web build)
+struct MultiplayerData {
+    int type;
+    int data[(PACKET_SIZE - 16) / sizeof(int) - 1];
+};
+
+#if !RETRO_USE_NETWORKING
+// 2P VS stage code checks this; with no network there is never anything to wait for
+static const bool waitForVerify = false;
+#endif
+
 #if RETRO_USE_NETWORKING
 #include <thread>
 #include <memory>
-
-#define PACKET_SIZE 0x1000
 
 extern char networkHost[64];
 extern char networkGame[7];
@@ -15,11 +26,6 @@ extern float lastPing;
 extern int dcError;
 extern bool waitingForPing;
 extern bool waitForVerify;
-
-struct MultiplayerData {
-    int type;
-    int data[(PACKET_SIZE - 16) / sizeof(int) - 1];
-};
 
 struct ServerPacket {
     byte header  = 0;

@@ -1,0 +1,339 @@
+// Launcher for the WebAssembly build: mounts persistent storage, gets the user's game data
+// into it, sizes the canvas, and starts the engine on a tap (iOS only allows audio after a gesture).
+'use strict';
+
+var GAME_DIR = '/s1f'; // must match BASE_PATH in Makefile_cfgs/Platforms/Emscripten.cfg
+
+// Loose files the engine looks for at the top of GAME_DIR. Picked files are renamed to these exact names.
+var ROOT_FILES = ['Data.rsdk', 'Data.rsdk.xmf', 'Data3.rsdk', 'Data4.rsdk', 'settings.ini', 'SData.bin', 'UData.bin'];
+// Folders copied out of a .zip (everything else, e.g. .exe/.apk/.AppImage, is skipped to save space)
+var ZIP_FOLDERS = ['data', 'scripts', 'mods', 'videos'];
+
+var $ = function (id) { return document.getElementById(id); };
+var canvas = $('canvas');
+var engineStarted = false;
+
+function setStatus(text) { $('status').textContent = text || ''; }
+
+function showPanel(id) {
+  ['setup', 'tapToPlay', 'failed'].forEach(function (p) { $(p).hidden = (p !== id); });
+}
+
+function fail(message) {
+  console.error(message);
+  $('error').textContent = String(message);
+  setStatus('');
+  showPanel('failed');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Persistent storage (IndexedDB via Emscripten's IDBFS)
+
+var syncing = false, syncQueued = false, syncTimer = 0;
+
+function syncToDisk(callback) {
+  if (syncing) { syncQueued = true; if (callback) callback(); return; }
+  syncing = true;
+  FS.syncfs(false, function (err) {
+    syncing = false;
+    if (err) console.warn('Saving to storage failed:', err);
+    if (syncQueued) { syncQueued = false; syncToDisk(); }
+    if (callback) callback(err);
+  });
+}
+
+// Debounced: the engine calls this after writing saves/settings, sometimes several in a row
+function requestSync() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncToDisk, 300);
+}
+
+function fileExists(name) {
+  return FS.analyzePath(GAME_DIR + '/' + name).exists;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Canvas sizing: keep the engine's aspect ratio, fill as much of the screen as possible
+
+function fitCanvas() {
+  if (!canvas.width || !canvas.height) return;
+  var stage = $('stage');
+  var cs = getComputedStyle(stage);
+  var availW = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  var availH = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  var scale = Math.min(availW / canvas.width, availH / canvas.height);
+  canvas.style.width = Math.floor(canvas.width * scale) + 'px';
+  canvas.style.height = Math.floor(canvas.height * scale) + 'px';
+}
+
+window.addEventListener('resize', fitCanvas);
+window.addEventListener('orientationchange', function () { setTimeout(fitCanvas, 300); });
+// SDL resizes the canvas when the engine creates its window
+new MutationObserver(fitCanvas).observe(canvas, { attributes: true, attributeFilter: ['width', 'height', 'style'] });
+
+// ---------------------------------------------------------------------------------------------
+// Data file setup
+
+function canonicalName(fileName) {
+  var lower = fileName.toLowerCase();
+  for (var i = 0; i < ROOT_FILES.length; i++) {
+    if (ROOT_FILES[i].toLowerCase() === lower) return ROOT_FILES[i];
+  }
+  return null;
+}
+
+// Game data is either a packed Data.rsdk or an unpacked Data/ folder (as in the PC/Linux releases)
+function hasGameData() {
+  return fileExists('Data.rsdk') || fileExists('Data/Game/GameConfig.bin');
+}
+
+function refreshFileStatus() {
+  var rows = [
+    { ok: hasGameData(), required: true,
+      label: fileExists('Data.rsdk') ? 'Game data (Data.rsdk)' : fileExists('Data/Game/GameConfig.bin') ? 'Game data (Data folder)' : 'Game data' },
+    { ok: fileExists('Scripts'), label: 'Scripts folder' },
+    { ok: fileExists('settings.ini'), label: 'settings.ini' },
+    { ok: fileExists('SData.bin'), label: 'Save file (SData.bin)' },
+  ];
+  var list = $('fileStatus');
+  list.innerHTML = '';
+  rows.forEach(function (r) {
+    var li = document.createElement('li');
+    li.className = r.ok ? 'ok' : (r.required ? 'missing' : '');
+    li.textContent = (r.ok ? '✓ ' : (r.required ? '✗ ' : '– ')) + r.label;
+    list.appendChild(li);
+  });
+  var ready = rows[0].ok;
+  $('startFromSetup').disabled = !ready;
+  return ready;
+}
+
+function mkdirs(path) {
+  var parts = path.split('/').filter(Boolean), cur = '';
+  parts.forEach(function (p) {
+    cur += '/' + p;
+    if (!FS.analyzePath(cur).exists) FS.mkdir(cur);
+  });
+}
+
+// Minimal .zip reader (stored + deflate) using the browser's DecompressionStream (iOS 16.4+).
+// iOS Safari can't pick folders, but the Files app can compress one into a .zip.
+function readZipEntries(buf) {
+  var view = new DataView(buf);
+  var eocd = -1;
+  for (var i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Not a valid .zip file.');
+  var count = view.getUint16(eocd + 10, true);
+  var offset = view.getUint32(eocd + 16, true);
+  if (offset === 0xffffffff) throw new Error('ZIP64 archives are not supported. Make a zip under 4GB.');
+  var decoder = new TextDecoder();
+  var entries = [];
+  for (var n = 0; n < count; n++) {
+    if (view.getUint32(offset, true) !== 0x02014b50) throw new Error('Corrupt .zip central directory.');
+    var method = view.getUint16(offset + 10, true);
+    var compSize = view.getUint32(offset + 20, true);
+    var size = view.getUint32(offset + 24, true);
+    var nameLen = view.getUint16(offset + 28, true);
+    var extraLen = view.getUint16(offset + 30, true);
+    var commentLen = view.getUint16(offset + 32, true);
+    var localOffset = view.getUint32(offset + 42, true);
+    var name = decoder.decode(new Uint8Array(buf, offset + 46, nameLen)).replace(/\\/g, '/');
+    entries.push({ name: name, method: method, compSize: compSize, size: size, localOffset: localOffset });
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+function readZipEntryData(buf, entry) {
+  var view = new DataView(buf);
+  var lo = entry.localOffset;
+  var dataStart = lo + 30 + view.getUint16(lo + 26, true) + view.getUint16(lo + 28, true);
+  var raw = new Uint8Array(buf, dataStart, entry.compSize);
+  if (entry.method === 0) return Promise.resolve(raw);
+  if (entry.method !== 8) return Promise.reject(new Error('Unsupported compression in ' + entry.name));
+  if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('This browser cannot unzip files (needs iOS 16.4 or newer).'));
+  var stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Response(stream).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+}
+
+function importZip(buf) {
+  var entries = readZipEntries(buf).filter(function (e) {
+    return !/\/$/.test(e.name) && !/(^|\/)(__MACOSX|\.DS_Store)/.test(e.name);
+  });
+
+  // Find the folder that holds the game (zips usually wrap everything in one top-level folder)
+  var prefix = null;
+  entries.forEach(function (e) {
+    var m = /^(.*?)(data\/game\/gameconfig\.bin|data\.rsdk)$/i.exec(e.name);
+    if (m && (prefix === null || m[1].length < prefix.length)) prefix = m[1];
+  });
+  if (prefix === null) throw new Error('No game data found in the .zip (expected a Data folder or Data.rsdk).');
+
+  var wanted = entries.filter(function (e) {
+    if (e.name.indexOf(prefix) !== 0) return false;
+    var rel = e.name.slice(prefix.length);
+    var first = rel.split('/')[0].toLowerCase();
+    return rel.indexOf('/') >= 0 ? ZIP_FOLDERS.indexOf(first) >= 0 : canonicalName(rel) !== null;
+  });
+
+  var done = 0;
+  var chain = Promise.resolve();
+  wanted.forEach(function (e) {
+    chain = chain.then(function () {
+      return readZipEntryData(buf, e).then(function (data) {
+        var rel = e.name.slice(prefix.length);
+        if (rel.indexOf('/') < 0) rel = canonicalName(rel);
+        var path = GAME_DIR + '/' + rel;
+        mkdirs(path.slice(0, path.lastIndexOf('/')));
+        FS.writeFile(path, data);
+        if (++done % 25 === 0 || done === wanted.length) setStatus('Unpacking… ' + done + ' / ' + wanted.length);
+      });
+    });
+  });
+  return chain;
+}
+
+function importFiles(fileList) {
+  var files = Array.prototype.slice.call(fileList);
+  var skipped = [];
+  var chain = Promise.resolve();
+  files.forEach(function (file) {
+    var isZip = /\.zip$/i.test(file.name);
+    var target = isZip ? null : canonicalName(file.name);
+    if (!isZip && !target) { skipped.push(file.name); return; }
+    chain = chain.then(function () {
+      setStatus('Reading ' + file.name + '…');
+      return file.arrayBuffer().then(function (buf) {
+        if (isZip) return importZip(buf);
+        FS.writeFile(GAME_DIR + '/' + target, new Uint8Array(buf));
+      });
+    });
+  });
+  return chain.then(function () {
+    return new Promise(function (resolve) {
+      setStatus('Saving to device storage…');
+      syncToDisk(function (err) {
+        setStatus(err ? 'Could not save to device storage; files will be lost on reload.' :
+                  skipped.length ? 'Ignored (not a game file): ' + skipped.join(', ') : '');
+        resolve();
+      });
+    });
+  });
+}
+
+$('pickFiles').addEventListener('click', function () { $('fileInput').click(); });
+$('fileInput').addEventListener('change', function (e) {
+  importFiles(e.target.files).then(refreshFileStatus).catch(fail);
+  e.target.value = '';
+});
+$('startFromSetup').addEventListener('click', startEngine);
+$('play').addEventListener('click', startEngine);
+$('manageFiles').addEventListener('click', function () { refreshFileStatus(); showPanel('setup'); });
+
+// ---------------------------------------------------------------------------------------------
+// Engine start
+
+function startEngine() {
+  if (engineStarted) return;
+  engineStarted = true;
+  showPanel(null);
+  setStatus('');
+  canvas.focus();
+  // Loose (unpacked) data is opened with relative paths like "Data/Game/GameConfig.bin",
+  // as if the game was launched from its own folder.
+  FS.chdir(GAME_DIR);
+  try {
+    Module.callMain([]);
+  } catch (e) {
+    // emscripten_set_main_loop(..., 1) unwinds main() with this on purpose
+    if (e !== 'unwind' && !(e && e.name === 'ExitStatus')) fail(e);
+  }
+}
+
+// Local testing only: index.html?devdata=<url of a .zip> imports game data without a file dialog.
+// Ignored on any non-localhost host so a deployed copy can't be pointed at someone else's files.
+function devImport() {
+  var url = new URLSearchParams(location.search).get('devdata');
+  if (!url || !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return Promise.resolve();
+  setStatus('Dev: importing ' + url + '…');
+  return fetch(url).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + url);
+    return r.blob();
+  }).then(function (blob) {
+    return importFiles([new File([blob], url.split('/').pop())]);
+  });
+}
+
+function onRuntimeReady() {
+  setStatus('');
+  devImport().then(showStartScreen).catch(fail);
+}
+
+function showStartScreen() {
+  setStatus('');
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  if (refreshFileStatus()) showPanel('tapToPlay');
+  else showPanel('setup');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Emscripten Module config. Must exist before the engine script loads.
+
+var Module = {
+  canvas: canvas,
+  print: function (t) { console.log(t); },
+  printErr: function (t) { console.warn(t); },
+  setStatus: function (t) { if (!engineStarted) setStatus(t); },
+
+  preRun: [function () {
+    FS.mkdir(GAME_DIR);
+    FS.mount(IDBFS, {}, GAME_DIR); // global from the engine script (linked with -lidbfs.js)
+    Module.addRunDependency('idbfs');
+    FS.syncfs(true, function (err) {
+      if (err) console.warn('Loading from storage failed:', err);
+      Module.removeRunDependency('idbfs');
+    });
+  }],
+  onRuntimeInitialized: onRuntimeReady,
+  onAbort: function (what) { fail('The game crashed: ' + what); },
+
+  // Called from Web.cpp
+  s1fRequestSync: requestSync,
+  s1fSetFullscreen: function (on) {
+    var el = document.documentElement;
+    try {
+      if (on && !document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(function () {});
+      else if (!on && document.fullscreenElement) document.exitFullscreen();
+    } catch (e) { /* not allowed without a gesture, or unsupported (iPhone) */ }
+  },
+  s1fOnExit: function () { setStatus('Game closed.'); },
+  s1fOnStartFailed: function () {
+    fail('The game data could not be loaded. Re-import your Sonic 1 Forever folder (as a .zip) ' +
+         'using "Manage game files".');
+    $('failed').querySelector('button').textContent = 'Back';
+  },
+};
+
+// Flush saves when the app is backgrounded or closed (iOS may kill it without warning)
+document.addEventListener('visibilitychange', function () { if (document.hidden && engineStarted) syncToDisk(); });
+window.addEventListener('pagehide', function () { if (engineStarted) syncToDisk(); });
+
+// Stop iOS rubber-banding / pinch zoom while playing
+document.addEventListener('touchmove', function (e) { if (engineStarted) e.preventDefault(); }, { passive: false });
+document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('Service worker failed:', e); });
+}
+
+window.addEventListener('error', function (e) { if (!engineStarted) fail(e.message); });
+
+(function loadEngine() {
+  if (typeof WebAssembly !== 'object') { fail('This browser does not support WebAssembly.'); return; }
+  var s = document.createElement('script');
+  s.src = 's1fs2a.js';
+  s.onerror = function () { fail('Could not load the game engine (s1fs2a.js).'); };
+  document.body.appendChild(s);
+})();

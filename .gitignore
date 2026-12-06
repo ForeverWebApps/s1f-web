@@ -283,3 +283,9 @@ flatpak/*.apk
 build-dir
 dependencies/mac/OggAndVorbis.xcodeproj/project.xcworkspace/xcuserdata
 dependencies/mac/SDL2
+
+# Web build output
+web/dist/
+bin/
+obj/
+web/devdata/

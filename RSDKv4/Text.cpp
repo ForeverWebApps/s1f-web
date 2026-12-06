@@ -93,6 +93,19 @@ void LoadTextFile(TextMenu *menu, const char *filePath, byte mapCode)
 {
     FileInfo info;
     byte fileBuffer = 0;
+
+    // Forever 1.5 scripts pass paths relative to Data/Strings/ (e.g. "EN/Display.txt")
+    char stringsPath[0x100];
+    if (!StrComp(filePath, "") && FindStringToken((char *)filePath, "Data/", 1) != 0) {
+        StrCopy(stringsPath, "Data/Strings/");
+        StrAdd(stringsPath, filePath);
+        FileInfo probe;
+        if (LoadFile(stringsPath, &probe)) {
+            CloseFile();
+            filePath = stringsPath;
+        }
+    }
+
     if (LoadFile(filePath, &info)) {
         menu->textDataPos                = 0;
         menu->rowCount                   = 0;

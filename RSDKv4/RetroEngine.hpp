@@ -9,7 +9,12 @@
 #define RETRO_USE_ORIGINAL_CODE (0)
 
 #define RETRO_USE_MOD_LOADER (!RETRO_USE_ORIGINAL_CODE && 1)
+#ifdef __EMSCRIPTEN__
+// Browsers have no raw sockets, so the asio-based 2P VS networking is disabled on web
+#define RETRO_USE_NETWORKING (0)
+#else
 #define RETRO_USE_NETWORKING (!RETRO_USE_ORIGINAL_CODE && 1)
+#endif
 
 // ================
 // STANDARD LIBS
@@ -39,6 +44,7 @@ typedef unsigned int uint;
 #define RETRO_UWP   (7)
 #define RETRO_LINUX (8)
 #define RETRO_SWITCH (9)
+#define RETRO_WEB    (10)
 
 // Platform types (Game manages platform-specific code such as HUD position using this rather than the above)
 #define RETRO_STANDARD (0)
@@ -69,6 +75,11 @@ typedef unsigned int uint;
 #define RETRO_PLATFORM   (RETRO_OSX)
 #define RETRO_DEVICETYPE (RETRO_STANDARD)
 #endif
+#elif defined __EMSCRIPTEN__
+// WebAssembly build (home-screen web app on iOS, any browser elsewhere).
+// Always uses the widescreen "mobile" screen sizing; touch vs. standard UI is picked at runtime.
+#define RETRO_PLATFORM   (RETRO_WEB)
+#define RETRO_DEVICETYPE (RETRO_MOBILE)
 #elif defined __SWITCH__
 #define RETRO_PLATFORM   (RETRO_SWITCH)
 #define RETRO_DEVICETYPE (RETRO_STANDARD)
@@ -95,7 +106,7 @@ typedef unsigned int uint;
 #endif
 
 #if RETRO_PLATFORM == RETRO_WIN || RETRO_PLATFORM == RETRO_OSX || RETRO_PLATFORM == RETRO_LINUX || RETRO_PLATFORM == RETRO_UWP                       \
-    || RETRO_PLATFORM == RETRO_ANDROID || RETRO_PLATFORM == RETRO_SWITCH
+    || RETRO_PLATFORM == RETRO_ANDROID || RETRO_PLATFORM == RETRO_SWITCH || RETRO_PLATFORM == RETRO_WEB
 #define RETRO_USING_SDL1 (0)
 #define RETRO_USING_SDL2 (1)
 #else // Since its an else & not an elif these platforms probably aren't supported yet
@@ -107,6 +118,11 @@ typedef unsigned int uint;
 #define RETRO_GAMEPLATFORM (RETRO_MOBILE)
 #elif RETRO_PLATFORM == RETRO_UWP
 #define RETRO_GAMEPLATFORM (UAP_GetRetroGamePlatform())
+#elif RETRO_PLATFORM == RETRO_WEB
+int Web_GetGamePlatform(); // Web.cpp: RETRO_MOBILE on touch devices, RETRO_STANDARD otherwise
+#define RETRO_GAMEPLATFORM (Web_GetGamePlatform())
+void Web_RunMainLoop(); // Web.cpp
+void Web_RequestSync(); // Web.cpp: flush BASE_PATH to IndexedDB
 #else
 #define RETRO_GAMEPLATFORM (RETRO_STANDARD)
 #endif
@@ -202,6 +218,9 @@ typedef unsigned int uint;
 #define RETRO_GAMEPLATFORMID (UAP_GetRetroGamePlatformId())
 #elif RETRO_PLATFORM == RETRO_SWITCH
 #define RETRO_GAMEPLATFORMID (RETRO_SWITCH)
+#elif RETRO_PLATFORM == RETRO_WEB
+// Scripts only know the original platform IDs: report Android on touch devices (the tested mobile path), Windows otherwise
+#define RETRO_GAMEPLATFORMID (Engine.gameDeviceType == RETRO_MOBILE ? RETRO_ANDROID : RETRO_WIN)
 #else
 #error Unspecified RETRO_GAMEPLATFORMID
 #endif
@@ -325,6 +344,7 @@ extern bool engineDebugMode;
 #include "Collision.hpp"
 #include "Scene.hpp"
 #include "Script.hpp"
+#include "ScriptForever.hpp"
 #include "Sprite.hpp"
 #include "Text.hpp"
 #include "Networking.hpp"
@@ -415,6 +435,8 @@ public:
 
     void Init();
     void Run();
+    void RunFrame(); // one iteration of the main loop (no frame pacing)
+    void Shutdown();
 
     bool LoadGameConfig(const char *filepath);
 #if RETRO_USE_MOD_LOADER

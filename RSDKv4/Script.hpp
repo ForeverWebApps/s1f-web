@@ -28,7 +28,7 @@ struct ObjectScript {
 
 struct ScriptEngine {
     int operands[0x10];
-    int temp[8];
+    int temp[11]; // temp0-7, plus temp8-10 from Forever 1.5
     int arrayPosition[9];
     int checkResult;
 };
@@ -144,6 +144,7 @@ void CopyAliasStr(char *dest, char *text, bool arrayIndex);
 bool CheckOpcodeType(char *text); // Never actually used
 
 void ParseScriptFile(char *scriptName, int scriptID);
+extern bool scriptCheckMode;
 #endif
 void LoadBytecode(int stageListID, int scriptID);
 

@@ -24,7 +24,7 @@ struct Entity {
     int xvel;
     int yvel;
     int speed;
-    int values[48];
+    int values[64]; // value48-63 added by Forever 1.5
     int state;
     int angle;
     int scale;
@@ -62,6 +62,10 @@ struct Entity {
     byte scrollTracking;
     // was 3 on S1 release, but bumped up to 5 for S2
     byte floorSensors[RETRO_REV00 ? 3 : 5];
+    // Forever 1.5
+    int xscale;
+    int yscale;
+    byte keyFlip; // mirror mode: FLIP_X swaps left/right input, FLIP_Y swaps up/down
 };
 
 struct NativeEntityBase {
