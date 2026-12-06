@@ -1,9 +1,14 @@
 # Web / iOS home-screen build
 
 A WebAssembly build of the engine that runs in any modern browser and can be installed on iOS with
-Safari's **Share → Add to Home Screen**. One engine build serves several games. `games.json` lists them,
-and `tools/make_pages.py` generates a page, manifest, icons and service worker for each one: Sonic 1
-Forever at the site root, Sonic 2 Absolute in `s2a/`.
+Safari's **Share → Add to Home Screen**. One engine build serves several games, each published as its own
+site from its own repo. `games.json` lists them, and `tools/make_pages.py` generates each site into
+`web/dist/<site>/`: page, manifest, icons, service worker and a copy of the engine.
+
+| Site folder | Repo | URL |
+|---|---|---|
+| `s1f-web` | NoahNininger/s1f-web (branch `web-port`) | https://noahnininger.github.io/s1f-web/ |
+| `s2a-web` | NoahNininger/s2a-web (branch `main`) | https://noahnininger.github.io/s2a-web/ |
 
 ## Build
 
@@ -13,14 +18,15 @@ git submodule update --init dependencies/all/stb-image dependencies/all/tinyxml2
 web/build.sh
 ```
 
-The deployable site is `web/dist/`. Serve it from any static host over HTTPS (service workers and
-home-screen installs need HTTPS; `localhost` is exempt for testing):
+The deployable sites are in `web/dist/<site>/`. Serve them from any static host over HTTPS (service workers
+and home-screen installs need HTTPS; `localhost` is exempt for testing):
 
 ```bash
-python3 -m http.server 8099 --directory web/dist
+python3 -m http.server 8099 --directory web/dist     # then open /s1f-web/ or /s2a-web/
 ```
 
-To publish to GitHub Pages (pushes `web/dist/` to the `gh-pages` branch of the `mine` remote):
+To publish to GitHub Pages, run this from a branch that tracks the site's repo. It builds everything and
+pushes the folder that matches the repo name to that repo's `gh-pages` branch:
 
 ```bash
 web/deploy.sh

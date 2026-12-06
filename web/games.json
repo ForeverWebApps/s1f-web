@@ -7,16 +7,24 @@
     "description": "Sonic 1 Forever",
     "icons": "web",
     "setupText": "Choose your Sonic 1 Forever folder as a <b>.zip</b> (in the Files app: long-press the folder → Compress), or a Data.rsdk file.",
-    "game": { "storageDir": "/s1f" }
+    "game": {
+      "storageDir": "/s1f"
+    },
+    "site": "s1f-web"
   },
   {
     "id": "s2a",
-    "dir": "s2a",
+    "dir": "",
     "title": "Sonic 2 Absolute",
     "shortTitle": "S2 Absolute",
     "description": "Sonic 2 Absolute",
     "icons": "web/s2a",
     "setupText": "Choose two files: the official <b>Sonic 2</b> Android app (<b>.apk</b>) for the base game, and the <b>Sonic 2 Absolute ModOnly .zip</b> from Team Forever. You can pick both at once.",
-    "game": { "storageDir": "/s2a", "needsMod": true, "modLabel": "Sonic 2 Absolute mod files" }
+    "game": {
+      "storageDir": "/s2a",
+      "needsMod": true,
+      "modLabel": "Sonic 2 Absolute mod files"
+    },
+    "site": "s2a-web"
   }
 ]

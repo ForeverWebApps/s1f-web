@@ -1,18 +1,15 @@
 ![](header.png?raw=true)
 
-# Sonic 1 Forever and Sonic 2 Absolute for iPhone and the web
+# Sonic 1 Forever for iPhone and the web
 
-A WebAssembly build of [Team Forever](https://github.com/TeamForeverDev)'s engine for
-**[Sonic 1 Forever 1.5.2](https://github.com/TeamForeverDev/Sonic1Forever)** and
-**[Sonic 2 Absolute 1.2.2](https://github.com/TeamForeverDev/Sonic2Absolute)**. Add a game to your iPhone's home screen and it runs
-fullscreen like an app, and keeps working offline after the first launch. It also runs in any modern desktop browser.
+A WebAssembly build of [Team Forever](https://github.com/TeamForeverDev/Sonic1Forever)'s
+**Sonic 1 Forever 1.5.2** engine. Add it to your iPhone's home screen and it runs fullscreen like an app, and keeps working offline after
+the first launch. It also runs in any modern desktop browser.
 
-| Game | Play |
-|---|---|
-| Sonic 1 Forever | **https://noahnininger.github.io/s1f-web/** |
-| Sonic 2 Absolute | **https://noahnininger.github.io/s1f-web/s2a/** |
+**Play: https://noahnininger.github.io/s1f-web/**
 
-Each game is its own home-screen app with its own files and saves.
+Looking for Sonic 2? **Sonic 2 Absolute** has its own repo and site:
+[NoahNininger/s2a-web](https://github.com/NoahNininger/s2a-web), playable at https://noahnininger.github.io/s2a-web/.
 
 > **You need your own game files.** This repository and the website contain only the engine and a
 > launcher page. No SEGA or Team Forever game data is included or hosted. You load a copy you own
@@ -22,8 +19,6 @@ Each game is its own home-screen app with its own files and saves.
 
 Requires iOS 16.4 or newer.
 
-### Sonic 1 Forever
-
 1. **Get the game files onto your phone.** Use the `Data` and `Scripts` folders and `settings.ini` from
    a Sonic 1 Forever 1.5.2 install. A `Data.rsdk` file from Sonic 1 (2013) also works. In the Files app,
    long-press the folder and choose **Compress** to make a `.zip`. Extra files such as `.exe`, `.apk` and
@@ -32,15 +27,6 @@ Requires iOS 16.4 or newer.
 3. Tap **Share → Add to Home Screen**, then open the game from the new icon. Use the icon rather than
    the Safari tab: it runs fullscreen and its storage is kept.
 4. Tap **Choose files…**, pick the `.zip`, then tap **Start**. Play in landscape.
-
-### Sonic 2 Absolute
-
-1. **Get two files onto your phone** (no compressing needed):
-   - the official **Sonic 2** Android app (`.apk`, e.g. `com.sega.sonic2`), which provides the base game's
-     `Data.rsdk.xmf`
-   - **`Sonic2Absolute_1.2.2_ModOnly.zip`** from [Team Forever's release](https://github.com/TeamForeverDev/Sonic2Absolute)
-2. In **Safari**, open https://noahnininger.github.io/s1f-web/s2a/, then tap **Share → Add to Home Screen**.
-3. Open it from the new icon, tap **Choose files…**, pick both files, then tap **Start**.
 
 Saves are kept on the device. To start over or swap files, use **Manage game files** on the start screen.
 
