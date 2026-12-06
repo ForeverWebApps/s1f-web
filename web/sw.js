@@ -19,5 +19,8 @@ self.addEventListener('activate', function (e) {
 
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
-  e.respondWith(caches.match(e.request).then(function (hit) { return hit || fetch(e.request); }));
+  // Look only in this game's own cache: caches.match() would search every cache on the site and could
+  // return another game's (possibly older) copy of a shared file such as launcher.js
+  e.respondWith(caches.open(CACHE).then(function (c) { return c.match(e.request); })
+    .then(function (hit) { return hit || fetch(e.request); }));
 });
