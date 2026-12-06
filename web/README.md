@@ -18,6 +18,12 @@ home-screen installs need HTTPS; `localhost` is exempt for testing):
 python3 -m http.server 8099 --directory web/dist
 ```
 
+To publish to GitHub Pages (pushes `web/dist/` to the `gh-pages` branch of the `mine` remote):
+
+```bash
+web/deploy.sh
+```
+
 After changing compile flags in `Makefile_cfgs/Platforms/Emscripten.cfg`, run `emmake make clean` first:
 the Makefile doesn't track flag changes.
 
