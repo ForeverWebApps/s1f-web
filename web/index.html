@@ -6,12 +6,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="S1 Forever">
+<meta name="apple-mobile-web-app-title" content="__SHORT_TITLE__">
 <meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
-<title>Sonic 1 Forever</title>
+<title>__TITLE__</title>
 <style>
   :root { color-scheme: dark; }
   html, body {
@@ -51,16 +51,16 @@
 <div id="stage"><canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas></div>
 
 <div id="setup" class="panel" hidden>
-  <h1>Sonic 1 Forever</h1>
-  <p>Choose your Sonic 1 Forever folder as a <b>.zip</b> (in the Files app: long-press the folder → Compress), or a Data.rsdk file. It's copied into this app's storage on this device, so you only need to do this once. Nothing is uploaded anywhere.</p>
+  <h1>__TITLE__</h1>
+  <p>__SETUP_TEXT__ It's copied into this app's storage on this device, so you only need to do this once. Nothing is uploaded anywhere.</p>
   <ul class="files" id="fileStatus"></ul>
   <button id="pickFiles">Choose files…</button>
   <button id="startFromSetup" disabled>Start</button>
-  <input type="file" id="fileInput" accept=".zip,.rsdk,.xmf,.ini,.bin,application/zip" multiple hidden>
+  <input type="file" id="fileInput" accept=".zip,.apk,.rsdk,.xmf,.ini,.bin,application/zip,application/vnd.android.package-archive" multiple hidden>
 </div>
 
 <div id="tapToPlay" class="panel" hidden>
-  <h1>Sonic 1 Forever</h1>
+  <h1>__TITLE__</h1>
   <button id="play">Play</button>
   <button id="manageFiles" class="secondary">Manage game files</button>
 </div>
@@ -73,6 +73,7 @@
 
 <div id="status">Loading…</div>
 
-<script src="launcher.js"></script>
+<script>window.GAME = __GAME_JSON__;</script>
+<script src="__ENGINE_PATH__launcher.js"></script>
 </body>
 </html>

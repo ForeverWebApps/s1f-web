@@ -1,7 +1,9 @@
 # Web / iOS home-screen build
 
 A WebAssembly build of the engine that runs in any modern browser and can be installed on iOS with
-Safari's **Share → Add to Home Screen**.
+Safari's **Share → Add to Home Screen**. One engine build serves several games. `games.json` lists them,
+and `tools/make_pages.py` generates a page, manifest, icons and service worker for each one: Sonic 1
+Forever at the site root, Sonic 2 Absolute in `s2a/`.
 
 ## Build
 
@@ -29,8 +31,13 @@ the Makefile doesn't track flag changes.
 
 ## How it works
 
-- `launcher.js` mounts IndexedDB storage at `/s1f/` (the engine's `BASE_PATH`) and asks for the game
-  files once. They're stored on the device, never uploaded or hosted.
+- `launcher.js` mounts IndexedDB storage for the game (`/s1f` or `/s2a`; other games are linked to `/s1f/`,
+  the engine's `BASE_PATH`) and asks for the game files once. They're stored on the device, never
+  uploaded or hosted. Accepted files:
+  - a game folder as a `.zip`
+  - a mod-only `.zip` with a `mods/` folder
+  - an official Android `.apk`, which supplies `assets/Data.rsdk.xmf`
+  - loose `Data.rsdk`, `settings.ini` and save files
 - The engine starts on a tap, because iOS only allows audio after a user gesture.
 - `RSDKv4/Web.cpp` drives the game from `requestAnimationFrame`, locked to 60 updates a second, and flushes saves to
   IndexedDB after every save, settings or mod-config write.
@@ -48,7 +55,7 @@ the Makefile doesn't track flag changes.
 - Imported `.zip` files are untrusted. `launcher.js` rejects entry paths that could escape the game
   folder (`..`, `.`, empty segments, drive letters, control characters). It caps entry count and file
   sizes, and stops decompressing any entry that grows past its declared size (zip bombs).
-- `?devdata=` only works on localhost and only for files on the same server.
+- `?devdata=` only works on localhost and only for files on the same server. Repeat it to import several files.
 - All GitHub Pages project sites under one account share an origin (`<user>.github.io`), so they can
   read each other's browser storage. That's acceptable here because the stored data is the player's own
   game files and saves, but a custom domain would isolate it.

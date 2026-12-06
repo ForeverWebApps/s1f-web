@@ -2,10 +2,19 @@
 // into it, sizes the canvas, and starts the engine on a tap (iOS only allows audio after a gesture).
 'use strict';
 
-var GAME_DIR = '/s1f'; // must match BASE_PATH in Makefile_cfgs/Platforms/Emscripten.cfg
+// Per-game settings, set by the page (build.sh generates one page per game from index.html)
+var GAME = window.GAME || {};
+GAME.storageDir = GAME.storageDir || '/s1f'; // IndexedDB storage, kept separate per game
+GAME.enginePath = GAME.enginePath || '';     // where s1fs2a.js/.wasm live, relative to the page
+
+// The engine always reads its files from here (BASE_PATH in Makefile_cfgs/Platforms/Emscripten.cfg).
+// Games other than Sonic 1 keep their files in their own storage folder, linked to this path.
+var GAME_DIR = '/s1f';
 
 // Loose files the engine looks for at the top of GAME_DIR. Picked files are renamed to these exact names.
 var ROOT_FILES = ['Data.rsdk', 'Data.rsdk.xmf', 'Data3.rsdk', 'Data4.rsdk', 'settings.ini', 'SData.bin', 'UData.bin'];
+// Base-game data inside an official Android APK (an APK is a zip)
+var APK_DATA_FILES = ['assets/Data.rsdk.xmf', 'assets/Data.rsdk'];
 // Folders copied out of a .zip (everything else, e.g. .exe/.apk/.AppImage, is skipped to save space)
 var ZIP_FOLDERS = ['data', 'scripts', 'mods', 'videos'];
 
@@ -88,16 +97,24 @@ function canonicalName(fileName) {
   return null;
 }
 
-// Game data is either a packed Data.rsdk or an unpacked Data/ folder (as in the PC/Linux releases)
+// Game data is a packed Data.rsdk / Data.rsdk.xmf (from the official app) or an unpacked Data/ folder
 function hasGameData() {
-  return fileExists('Data.rsdk') || fileExists('Data/Game/GameConfig.bin');
+  return fileExists('Data.rsdk') || fileExists('Data.rsdk.xmf') || fileExists('Data/Game/GameConfig.bin');
+}
+
+function hasMods() {
+  return fileExists('mods') && FS.readdir(GAME_DIR + '/mods').some(function (f) {
+    return f !== '.' && f !== '..' && FS.isDir(FS.stat(GAME_DIR + '/mods/' + f).mode);
+  });
 }
 
 function refreshFileStatus() {
   var rows = [
     { ok: hasGameData(), required: true,
-      label: fileExists('Data.rsdk') ? 'Game data (Data.rsdk)' : fileExists('Data/Game/GameConfig.bin') ? 'Game data (Data folder)' : 'Game data' },
-    { ok: fileExists('Scripts'), label: 'Scripts folder' },
+      label: fileExists('Data.rsdk') ? 'Game data (Data.rsdk)' : fileExists('Data.rsdk.xmf') ? 'Game data (Data.rsdk.xmf)' :
+             fileExists('Data/Game/GameConfig.bin') ? 'Game data (Data folder)' : 'Game data' },
+    GAME.needsMod ? { ok: hasMods(), required: true, label: GAME.modLabel || 'Mod files' }
+                  : { ok: fileExists('Scripts') || hasMods(), label: hasMods() ? 'Mods folder' : 'Scripts folder' },
     { ok: fileExists('settings.ini'), label: 'settings.ini' },
     { ok: fileExists('SData.bin'), label: 'Save file (SData.bin)' },
   ];
@@ -109,7 +126,7 @@ function refreshFileStatus() {
     li.textContent = (r.ok ? '✓ ' : (r.required ? '✗ ' : '– ')) + r.label;
     list.appendChild(li);
   });
-  var ready = rows[0].ok;
+  var ready = rows[0].ok && (!GAME.needsMod || rows[1].ok);
   $('startFromSetup').disabled = !ready;
   return ready;
 }
@@ -207,21 +224,24 @@ function importZip(buf) {
     return !/\/$/.test(e.name) && !/(^|\/)(__MACOSX|\.DS_Store)/.test(e.name);
   });
 
-  // Find the folder that holds the game (zips usually wrap everything in one top-level folder)
+  // Find the folder that holds the game (zips usually wrap everything in one top-level folder).
+  // It's marked by game data (Data/ or Data.rsdk[.xmf]) or by a mods/ folder (e.g. a "ModOnly" release).
   var prefix = null;
   entries.forEach(function (e) {
-    var m = /^(.*?)(data\/game\/gameconfig\.bin|data\.rsdk)$/i.exec(e.name);
+    var m = /^(.*?)(data\/game\/gameconfig\.bin|data\.rsdk(\.xmf)?|mods\/modconfig\.ini|mods\/[^\/]+\/mod\.ini)$/i.exec(e.name);
     if (m && (prefix === null || m[1].length < prefix.length)) prefix = m[1];
   });
-  if (prefix === null) throw new Error('No game data found in the .zip (expected a Data folder or Data.rsdk).');
+  if (prefix === null) throw new Error('No game files found in the .zip (expected a Data folder, Data.rsdk or a mods folder).');
 
   var unsafe = 0;
   var wanted = entries.filter(function (e) {
     if (e.name.indexOf(prefix) !== 0) return false;
     var rel = safeRelativePath(e.name.slice(prefix.length));
     if (rel === null) { unsafe++; return false; }
-    e.rel = rel.indexOf('/') >= 0 ? rel : canonicalName(rel);
     var first = rel.split('/')[0].toLowerCase();
+    // The engine looks for "mods/" in lower case
+    if (first === 'mods') rel = 'mods' + rel.slice(4);
+    e.rel = rel.indexOf('/') >= 0 ? rel : canonicalName(rel);
     return rel.indexOf('/') >= 0 ? ZIP_FOLDERS.indexOf(first) >= 0 : e.rel !== null;
   });
   if (unsafe) console.warn('Skipped ' + unsafe + ' .zip entries with unsafe paths');
@@ -248,17 +268,34 @@ function importZip(buf) {
   return chain;
 }
 
+// Pulls the base game's Data.rsdk(.xmf) out of an official Android APK
+function importApk(buf, fileName) {
+  var entries = readZipEntries(buf);
+  var found = null;
+  APK_DATA_FILES.forEach(function (n) {
+    if (!found) found = entries.filter(function (e) { return e.name === n; })[0] || null;
+  });
+  if (!found) throw new Error(fileName + ' does not contain game data (assets/Data.rsdk.xmf). Is it the official app?');
+  if (found.size > ZIP_MAX_FILE) throw new Error('The game data in ' + fileName + ' is too large.');
+  setStatus('Copying game data from ' + fileName + '…');
+  return readZipEntryData(buf, found).then(function (data) {
+    FS.writeFile(GAME_DIR + '/' + found.name.slice('assets/'.length), data);
+  });
+}
+
 function importFiles(fileList) {
   var files = Array.prototype.slice.call(fileList);
   var skipped = [];
   var chain = Promise.resolve();
   files.forEach(function (file) {
     var isZip = /\.zip$/i.test(file.name);
-    var target = isZip ? null : canonicalName(file.name);
-    if (!isZip && !target) { skipped.push(file.name); return; }
+    var isApk = /\.apk$/i.test(file.name);
+    var target = (isZip || isApk) ? null : canonicalName(file.name);
+    if (!isZip && !isApk && !target) { skipped.push(file.name); return; }
     chain = chain.then(function () {
       setStatus('Reading ' + file.name + '…');
       return file.arrayBuffer().then(function (buf) {
+        if (isApk) return importApk(buf, file.name);
         if (isZip) return importZip(buf);
         FS.writeFile(GAME_DIR + '/' + target, new Uint8Array(buf));
       });
@@ -307,17 +344,20 @@ function startEngine() {
 
 // Local testing only: index.html?devdata=<url of a .zip> imports game data without a file dialog.
 // Ignored on any non-localhost host so a deployed copy can't be pointed at someone else's files.
+// Repeat the parameter for several files (e.g. a base-game APK plus a mod zip).
 function devImport() {
-  var url = new URLSearchParams(location.search).get('devdata');
-  if (!url || !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return Promise.resolve();
-  if (new URL(url, location.href).origin !== location.origin) return Promise.reject(new Error('devdata must be on this server'));
-  setStatus('Dev: importing ' + url + '…');
-  return fetch(url).then(function (r) {
-    if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + url);
-    return r.blob();
-  }).then(function (blob) {
-    return importFiles([new File([blob], url.split('/').pop())]);
-  });
+  var urls = new URLSearchParams(location.search).getAll('devdata');
+  if (!urls.length || !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return Promise.resolve();
+  for (var i = 0; i < urls.length; i++) {
+    if (new URL(urls[i], location.href).origin !== location.origin) return Promise.reject(new Error('devdata must be on this server'));
+  }
+  setStatus('Dev: importing ' + urls.join(', ') + '…');
+  return Promise.all(urls.map(function (url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + url);
+      return r.blob();
+    }).then(function (blob) { return new File([blob], url.split('/').pop()); });
+  })).then(importFiles);
 }
 
 function onRuntimeReady() {
@@ -341,9 +381,12 @@ var Module = {
   printErr: function (t) { console.warn(t); },
   setStatus: function (t) { if (!engineStarted) setStatus(t); },
 
+  locateFile: function (path) { return GAME.enginePath + path; },
+
   preRun: [function () {
-    FS.mkdir(GAME_DIR);
-    FS.mount(IDBFS, {}, GAME_DIR); // global from the engine script (linked with -lidbfs.js)
+    FS.mkdir(GAME.storageDir);
+    FS.mount(IDBFS, {}, GAME.storageDir); // global from the engine script (linked with -lidbfs.js)
+    if (GAME.storageDir !== GAME_DIR) FS.symlink(GAME.storageDir, GAME_DIR);
     Module.addRunDependency('idbfs');
     FS.syncfs(true, function (err) {
       if (err) console.warn('Loading from storage failed:', err);
@@ -387,7 +430,7 @@ window.addEventListener('error', function (e) { if (!engineStarted) fail(e.messa
 (function loadEngine() {
   if (typeof WebAssembly !== 'object') { fail('This browser does not support WebAssembly.'); return; }
   var s = document.createElement('script');
-  s.src = 's1fs2a.js';
+  s.src = GAME.enginePath + 's1fs2a.js';
   s.onerror = function () { fail('Could not load the game engine (s1fs2a.js).'); };
   document.body.appendChild(s);
 })();

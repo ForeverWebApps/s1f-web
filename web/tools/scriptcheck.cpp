@@ -13,8 +13,24 @@ int main(int argc, char *argv[])
 
     scriptCheckMode = true;
     InitUserdata();
+    // The game folder is the current directory here, not BASE_PATH
+    StrCopy(gamePath, "./");
+#if RETRO_USE_MOD_LOADER
+    StrCopy(modsPath, "./");
+    InitMods(); // e.g. Sonic 2 Absolute ships as mods/ on top of the base game's Data.rsdk.xmf
+#endif
     forceUseScripts      = true;
     Engine.usingDataFile = false;
+    // Packed base-game data, if present (loose Data/ folders are used otherwise)
+    const char *packs[] = { "Data.rsdk", "Data.rsdk.xmf" };
+    for (int p = 0; p < 2; ++p) {
+        FILE *f = fopen(packs[p], "rb");
+        if (f) {
+            fclose(f);
+            CheckRSDKFile(packs[p]);
+            printf("PACK\t%s\n", packs[p]);
+        }
+    }
 
     if (!Engine.LoadGameConfig("Data/Game/GameConfig.bin")) {
         printf("Could not load Data/Game/GameConfig.bin\n");

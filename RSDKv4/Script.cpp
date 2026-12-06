@@ -2490,12 +2490,17 @@ void ParseScriptFile(char *scriptName, int scriptID)
     privateStaticVarCount = 0;
     privateTableCount     = 0;
 
-    char scriptPath[0x40];
-    StrCopy(scriptPath, "Scripts/");
+    // "Data/Scripts/" like upstream and the 1.5 release: LoadFile() serves it from an active mod's
+    // Data/Scripts/ if the mod has the file, and otherwise from the loose Scripts/ folder
+    char scriptPath[0x100];
+    StrCopy(scriptPath, "Data/Scripts/");
     StrAdd(scriptPath, scriptName);
     StrCopy(scriptCheckFile, scriptName);
     FileInfo info;
-    if (LoadFile(scriptPath, &info)) {
+    bool scriptLoaded = LoadFile(scriptPath, &info);
+    if (scriptCheckMode)
+        printf("PARSE\t%s\t%s\n", scriptName, scriptLoaded ? info.fileName : "NOT FOUND");
+    if (scriptLoaded) {
         int readMode   = READMODE_NORMAL;
         int parseMode  = PARSEMODE_SCOPELESS;
         char prevChar  = 0;
