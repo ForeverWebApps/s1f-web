@@ -43,7 +43,6 @@ that 1.5.2 needs, reconstructed from how the 1.5.2 scripts use them (see
 [`RSDKv4/ScriptForever.cpp`](RSDKv4/ScriptForever.cpp)). Behaviour may differ from the official release in places.
 
 Known gaps:
-- Videos are skipped.
 - 2P VS networking is unavailable.
 - Discord status does nothing.
 - Only one input player is supported.
