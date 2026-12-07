@@ -6,10 +6,10 @@ A WebAssembly build of [Team Forever](https://github.com/TeamForeverDev/Sonic1Fo
 **Sonic 1 Forever 1.5.2** engine. Add it to your iPhone's home screen and it runs fullscreen like an app, and keeps working offline after
 the first launch. It also runs in any modern desktop browser.
 
-**Play: https://noahnininger.github.io/s1f-web/**
+**Play: https://foreverwebapps.github.io/s1f-web/**
 
 Looking for Sonic 2? **Sonic 2 Absolute** has its own repo and site:
-[NoahNininger/s2a-web](https://github.com/NoahNininger/s2a-web), playable at https://noahnininger.github.io/s2a-web/.
+[ForeverWebApps/s2a-web](https://github.com/ForeverWebApps/s2a-web), playable at https://foreverwebapps.github.io/s2a-web/.
 
 > **You need your own game files.** This repository and the website contain only the engine and a
 > launcher page. No SEGA or Team Forever game data is included or hosted. You load a copy you own
@@ -23,7 +23,7 @@ Requires iOS 16.4 or newer.
    a Sonic 1 Forever 1.5.2 install. A `Data.rsdk` file from Sonic 1 (2013) also works. In the Files app,
    long-press the folder and choose **Compress** to make a `.zip`. Extra files such as `.exe`, `.apk` and
    `.AppImage` are skipped automatically.
-2. In **Safari**, open https://noahnininger.github.io/s1f-web/.
+2. In **Safari**, open https://foreverwebapps.github.io/s1f-web/.
 3. Tap **Share → Add to Home Screen**, then open the game from the new icon. Use the icon rather than
    the Safari tab: it runs fullscreen and its storage is kept.
 4. Tap **Choose files…**, pick the `.zip`, then tap **Start**. Play in landscape.
