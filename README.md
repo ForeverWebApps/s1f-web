@@ -71,7 +71,7 @@ For the original build instructions (Windows, Linux, Mac, Android, Switch), see
 - **Sonic 1 Forever and its engine edits:** Team Forever ([TeamForeverDev](https://github.com/TeamForeverDev)), from [ElspethThePict/TeamForever-v4-1.3](https://github.com/ElspethThePict/TeamForever-v4-1.3)
 - **Sonic the Hedgehog:** SEGA. Please support the official releases.
 
-The web/iPhone port and Forever 1.5.2 compatibility layer are by Noah Nininger.
+The web/iPhone port and Forever 1.5.2 compatibility layer are by ForeverWebApps.
 
 ## License
 
